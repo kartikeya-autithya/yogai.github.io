@@ -253,7 +253,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
   function usbLiveHtml() {
     const conn = !!ui.usbConn;
     const msg = ui.usbBusy ? (ui.usbMsg || 'Connecting. Choose your Arduino in the pop-up. The board restarts when it connects, which takes a couple of seconds.')
-      : conn ? 'Connected. Put the band on and wait for the sensors below.' : (ui.usbError || 'Not connected. Plug the Arduino in with the USB cable.');
+      : conn ? 'Connected. Put the band on and wait for the sensors below.' : (ui.usbError || 'Not connected. Plug in the USB cable, or pair your HC-05 and tap Connect Arduino.');
     let html = `<div class="hint" role="status" aria-live="polite"${ui.usbError && !conn ? ' style="color:var(--danger)"' : ''}>${esc(msg)}</div>`;
     if (!conn) return html;
     const row = (good, label, hint) => `<div class="bs-note" style="margin-top:4px">${good ? '✓' : '…'} ${label}${good ? '' : ' · ' + hint}</div>`;
@@ -271,7 +271,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       <h3 style="margin:0 0 4px;color:var(--ya-teal,#4fd1b0)">BioSense Arduino</h3>
       <div class="hint" style="margin-top:0">Reads pulse, skin conductance and temperature from the headband over a USB cable.</div>
       <div id="bs-usb-pills">${usbPillsHtml()}</div>
-      <div class="hint ya-mount-note">Plug the Arduino in with the USB cable, tap Connect Arduino and choose it in the pop-up. Close the tracker's Arduino panel first, because only one page can use the Arduino at a time.</div>
+      <div class="hint ya-mount-note">USB cable: plug the Arduino in, tap Connect Arduino and choose it in the pop-up. Bluetooth (HC-05): pair it in your computer's Bluetooth settings first (PIN 1234), then tap Connect Arduino and choose the HC-05 serial port. Bluetooth needs Chrome or Edge on a computer. Close the tracker's Arduino panel first if it uses the same Arduino.</div>
       <div class="nav-row ya-mount-actions">
         <button type="button" class="btn-primary" data-bs="usb-connect"${off}>Connect Arduino</button>
         <button type="button" class="btn-secondary" data-bs="usb-connect-webusb"${off}>Connect via WebUSB</button>
