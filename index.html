@@ -4667,7 +4667,9 @@ function loop(){
     if(_t1 - st.since >= 2000){ st.hz = st.n*1000/(_t1 - st.since); st.n = 0; st.since = _t1; } }
   if(_mountOn){
     const gap = phoneMount.getHeartbeatGapMs ? phoneMount.getHeartbeatGapMs() : 0;   // longest recent gap between servo heartbeats
-    loop._next = _t1 + (gap > 600 ? 2*(_t1-_t0) : gap > 350 ? (_t1-_t0) : 0);
+    // Heartbeat experiment: cap synchronous pose detection at 10 FPS while the mount is connected.
+    // This gives the USB heartbeat scheduler more uninterrupted time between camera inferences.
+    loop._next = _t1 + 100;
   }
   ctx.clearRect(0,0,canvasEl.width,canvasEl.height);
 
