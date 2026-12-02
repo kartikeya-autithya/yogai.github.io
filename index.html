@@ -6473,7 +6473,7 @@ function dbNavSpec(){
   return [
     ["Practice", [["home", "Home", () => { if(typeof window.scrollTo === "function") window.scrollTo(0, 0); }, true], ["play", "Today's practice", () => startTodayPractice()],
       ["routine", "Workout routines", () => goToScreen("routines")], ["build", "Personal routine", () => goToScreen("intake")],
-      ["bookmark", "Saved routines", () => openSavedRoutines()], ["pose", "Free exercise", () => showFreeExercise()], ["flame", "Calorie burner", () => goToScreen("calorie")], ["meditate", "Meditation", () => showMeditation()]]],
+      ["bookmark", "Saved routines", () => openSavedRoutines()], ["pose", "Free exercise", () => showFreeExercise()], ["flame", "Calorie burner", () => goToScreen("calorie")], ["meditate", "Meditation", () => showMeditation()], ["pulse", "BioSense", () => { if(window.showBioSense) window.showBioSense(); }]]],
     ["Learn", [["pose", "Pose explorer", () => yaNav("explore")], ["book", "Yog Kriya notes", () => showLearnList()], ["chat", "Yoga Assistant", () => showChat()]]],
     ["You", [["message", "Messages", () => showMessages(), false, true], ["health", "My Health", () => { if(window.showMyHealth) window.showMyHealth(); }], ["chart", "Progress", () => showProgressScreen()], ["heart", "Favorites", () => showFavoritesScreen()],
       ["user", "Profile", () => showAccountScreen()], ["gear", "Settings", () => showSettings()]]]
@@ -6532,7 +6532,7 @@ function dbQuick(c){
   const grid = dbEl("div", "db-quick"), plan = c.plan && c.plan.steps.length ? c.plan : null;
   [["mint", "play", "Start a Practice", plan ? plan.estMinutes + " min " + String(plan.goalLabel).toLowerCase() + " practice, chosen for you." : "Jump into today's session.", () => startTodayPractice()],
    ["blue", "sparkle", "Suggest a Routine", "Choose a goal and time for a plan that respects your safety filters.", () => openSavedRoutines()],
-   ["gold", "pulse", "BioSense", "Read your stress from pulse, skin and temperature, and get a pranayama for it.", () => showBioSense()],
+   ["gold", "pulse", "BioSense", "Read your stress from pulse and temperature, check blood oxygen (SpO\u2082), and get a pranayama for it.", () => showBioSense()],
    ["blue", "health", "My Health", "Upload blood-test reports and see every result, with history and trends.", () => { if(window.showMyHealth) window.showMyHealth(); }],
    ["cyan", "chat", "Chat with Yoga Assistant", "Ask questions and get guidance for your practice.", () => showChat()]
   ].forEach(([tone, ico, title, desc, fn]) => {

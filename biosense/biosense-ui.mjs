@@ -7,7 +7,7 @@
  * only needs one import and one call. Styling uses the app's own CSS variables.
  */
 import {
-  createBioSense, createPollSource, createSocketSource, createUsbSource, demoSample, PRANAYAMA, READY_SECONDS,
+  createBioSense, createPollSource, createSocketSource, createUsbSource, demoSample, PRANAYAMA, READY_SECONDS, spo2Level,
 } from './biosense-core.mjs';
 import { WebUsbCdcTransport, WebSerialTransport } from '../tracker/arduino-mount.mjs';
 
@@ -148,7 +148,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
   const grid = doc.querySelector('.ya-mod-grid');
   if (grid) {
     const card = doc.createElement('div'); card.className = 'home-card'; card.tabIndex = 0; card.setAttribute('role', 'button');
-    card.innerHTML = `<span class="ico">${PULSE_ICON}</span><div class="title">BioSense</div><div class="desc">Headband sensors: pulse, temperature and skin conductance, a stress level and a pranayama for you</div>`;
+    card.innerHTML = `<span class="ico">${PULSE_ICON}</span><div class="title">BioSense</div><div class="desc">Headband sensors: pulse, blood oxygen (SpO₂) and temperature, a stress level and a pranayama for you</div>`;
     const open = () => win.showBioSense();
     card.addEventListener('click', open); card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     const med = [...grid.querySelectorAll('.home-card .title')].find((t) => /meditation/i.test(t.textContent));
@@ -163,7 +163,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       if (Array.isArray(s.dbg)) { dbgPush(s.dbg); continue; }      // raw/filtered/peak stream (firmware DEBUG_STREAM)
       bio.ingest(s);
       if (fin(s.hr) || fin(s.ibi)) ui.live.hr = t;
-      if (fin(s.gsr)) ui.live.gsr = t;
+      if (fin(s.spo2)) ui.live.spo2 = t;
       if (fin(s.temp)) ui.live.temp = t;
     }
   }
@@ -242,7 +242,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     if (ui.debug) { drawDebug(); } else { clearTimeout(ui.dbgTimer); ui.dbgTimer = null; if (box) { box.innerHTML = ''; box.dataset.ready = ''; } ui.dbg = []; }
   });
   function usbPillsHtml() {
-    const conn = !!ui.usbConn; const n = (pulseOk() ? 1 : 0) + (usbFresh('gsr') ? 1 : 0) + (usbFresh('temp') ? 1 : 0);
+    const conn = !!ui.usbConn; const n = (pulseOk() ? 1 : 0) + (usbFresh('spo2') ? 1 : 0) + (usbFresh('temp') ? 1 : 0);
     const pill = (ok, text) => `<span class="status-pill ${ok ? 'status-correct' : 'status-adjust'}">${text}</span>`;
     return `<div class="ya-mount-status-row">
       ${pill(conn, ui.usbBusy ? 'CONNECTING' : conn ? 'CONNECTED' : 'NOT CONNECTED')}
@@ -259,7 +259,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     const row = (good, label, hint) => `<div class="bs-note" style="margin-top:4px">${good ? '✓' : '…'} ${label}${good ? '' : ' · ' + hint}</div>`;
     const b = ui.band || {};
     html += row(pulseOk(), 'Pulse', pulseHint())
-      + row(usbFresh('gsr'), 'Skin conductance', 'no signal yet')
+      + row(usbFresh('spo2'), 'Blood oxygen (SpO₂)', 'keep the sensor snug and very still for 10 to 20 seconds')
       + row(usbFresh('temp'), 'Temperature', 'updates every few seconds');
     if (b.ppg === 0) html += '<div class="bs-warn">The MAX30102 is not found. Check VIN to 3.3V and SDA/SCL on A4/A5.</div>';
     if (b.dht === 0) html += '<div class="bs-warn">The DHT22 is not responding. Check its data wire on pin 2.</div>';
@@ -269,7 +269,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     const conn = !!ui.usbConn; const off = conn || ui.usbBusy ? ' disabled' : '';
     return `<div class="panel-box" style="margin-top:12px">
       <h3 style="margin:0 0 4px;color:var(--ya-teal,#4fd1b0)">BioSense Arduino</h3>
-      <div class="hint" style="margin-top:0">Reads pulse, skin conductance and temperature from the headband over a USB cable.</div>
+      <div class="hint" style="margin-top:0">Reads pulse, blood oxygen (SpO₂) and temperature from the headband over a USB cable.</div>
       <div id="bs-usb-pills">${usbPillsHtml()}</div>
       <div class="hint ya-mount-note">USB cable: plug the Arduino in, tap Connect Arduino and choose it in the pop-up. Bluetooth (HC-05): pair it in your computer's Bluetooth settings first (PIN 1234), then tap Connect Arduino and choose the HC-05 serial port. Bluetooth needs Chrome or Edge on a computer. Close the tracker's Arduino panel first if it uses the same Arduino.</div>
       <div class="nav-row ya-mount-actions">
@@ -341,7 +341,6 @@ export function initBioSense({ document: doc = document, storage = (typeof local
         <div class="bs-chips" style="margin-top:10px">${[['poll', 'https link'], ['socket', 'WebSocket']].map(([k, l]) => `<button type="button" class="bs-chip${ui.source === k ? ' on' : ''}" data-bs-src="${k}">${l}</button>`).join('')}</div>
         ${ui.source === 'poll' || ui.source === 'socket' ? `<input class="bs-input" id="bs-url" inputmode="url" autocomplete="off" placeholder="${ui.source === 'poll' ? 'https://your-band-address/data' : 'wss://your-band-address'}" value="${esc(ui.url)}" aria-label="Band address">` : ''}
         <div>For a Wi-Fi board. The address must be https:// or wss://, because this page is secure.</div></details>
-      <label class="bs-check"><input type="checkbox" id="bs-invert" ${cfg.invertGsr ? 'checked' : ''}><span>My skin-conductance reading goes <b>down</b> when the skin is more conductive (reverses the signal)</span></label>
       <label class="bs-check"><input type="checkbox" id="bs-skin" ${cfg.tempMode === 'skin' ? 'checked' : ''}><span>My temperature sensor touches the skin directly. Leave unticked for a DHT22, which measures the air next to the skin.</span></label>
       <div class="bs-label">Your baseline</div>
       <div class="bs-note" style="margin-top:0">${b ? `Saved ${ago} hour${ago === 1 ? '' : 's'} ago. Stress is measured against it.` : 'Not recorded yet. Without it the estimate is rougher. Sit relaxed for 2 minutes with the band on.'}</div>
@@ -349,8 +348,8 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       <div class="bs-row"><button type="button" class="btn-primary" data-bs="start">Measure now</button><button type="button" class="btn-secondary" data-bs="baseline">${b ? 'Re-record baseline (2 min)' : 'Record baseline (2 min)'}</button></div>
       <details class="bs-det"><summary>What the band sends</summary>
         <div style="margin-top:8px">Send JSON from the band, one object or a list, a few times per second. Any subset of fields works:</div>
-        <pre>{"hr": 72, "ibi": 830, "temp": 34.1, "gsr": 412}</pre>
-        <div>hr: beats per minute · ibi: beat-to-beat interval in ms (needed for heart-rate variability) · temp: °C · hum: relative humidity % · gsr: skin conductance, any unit where higher means more conductive. The BioSense Arduino sketch (MAX30102, LM393 skin module and DHT22) sends exactly this.</div></details>
+        <pre>{"hr": 72, "ibi": 830, "temp": 34.1, "spo2": 97}</pre>
+        <div>hr: beats per minute · ibi: beat-to-beat interval in ms (needed for heart-rate variability) · temp: °C · hum: relative humidity % · spo2: blood-oxygen saturation in percent (an uncalibrated estimate, shown separately and not used in the stress score). The BioSense Arduino sketch (MAX30102 and DHT22) sends exactly this.</div></details>
       <div class="bs-note">BioSense is a wellness estimate from simple sensors, not a medical device or a diagnosis.</div>`;
   }
 
@@ -390,7 +389,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     const alt = rec && ui.override ? rec.alternatives.find((a) => a.id === ui.override) : null;
     const shownId = alt ? alt.id : rec?.id;
     const shown = shownId ? PRANAYAMA[shownId] : null;
-    const sclTxt = fin(r.sclChangePct) ? `${r.sclChangePct >= 0 ? '+' : ''}${Math.round(r.sclChangePct)}<small>% vs baseline</small>` : (fin(f.scl) ? '<small>record a baseline</small>' : '—');
+    const spo2Lv = fin(f.spo2) ? spo2Level(f.spo2) : null;
     const tempArrow = fin(f.tempSlope) ? (f.tempSlope < -0.05 ? ' ↓' : f.tempSlope > 0.05 ? ' ↑' : '') : '';
     const html = `
       ${st.state === 'lost' ? '<div class="bs-banner">Signal lost. Showing your last reading. Check the band and its connection.</div>' : ''}
@@ -404,7 +403,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
         ${tile('Heart rate', fin(f.hr) ? Math.round(f.hr) : '—', fin(f.hr) ? 'bpm' : '')}
         ${tile('Variability (HRV)', fin(f.rmssd) ? Math.round(f.rmssd) : '—', fin(f.rmssd) ? 'ms' : '')}
         ${tile(bio.getConfig().tempMode === 'skin' ? 'Skin temperature' : 'Band temperature', fin(f.temp) ? f.temp.toFixed(1) + tempArrow : '—', fin(f.temp) ? '°C' + (fin(f.hum) ? ` · ${Math.round(f.hum)}% RH` : '') : '')}
-        ${tile('Skin conductance', sclTxt, '')}
+        ${tile('Blood oxygen (SpO₂)', fin(f.spo2) ? Math.round(f.spo2) : '—', fin(f.spo2) ? '% · ' + spo2Lv.label : 'estimate')}
       </div>
       ${pulseMsgHtml()}
       ${bandWarnings().map((t) => `<div class="bs-warn">${esc(t)}</div>`).join('')}
@@ -470,7 +469,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       default: break;
     }
   });
-  screen.addEventListener('change', (e) => { if (!e.target) return; if (e.target.id === 'bs-invert') bio.setConfig({ invertGsr: e.target.checked }); if (e.target.id === 'bs-skin') bio.setConfig({ tempMode: e.target.checked ? 'skin' : 'air' }); });
+  screen.addEventListener('change', (e) => { if (!e.target) return; if (e.target.id === 'bs-skin') bio.setConfig({ tempMode: e.target.checked ? 'skin' : 'air' }); });
   screen.addEventListener('input', (e) => { if (e.target && e.target.id === 'bs-url') { ui.url = e.target.value; } });
 
   win.showBioSense = function showBioSense() { win.goToScreen('biosense'); ui.view = ''; render(); };

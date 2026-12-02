@@ -1,18 +1,18 @@
 /*
  * biosense-core.mjs: the BioSense engine. Pure logic, no DOM, so it can be tested without a browser.
  *
- *   headband (ESP8266: pulse + skin temperature + skin conductance)  ->  samples  ->  features  ->  stress estimate
+ *   headband (Arduino: pulse + blood oxygen SpO2 + temperature)  ->  samples  ->  features  ->  stress estimate
  *                                                                                              ->  pranayama recommendation
  *
  * IMPORTANT: this is a transparent wellness estimate built from simple rules and z-scores against YOUR OWN baseline. It is
- * not a trained model and not a medical device. Skin conductance, pulse and forehead temperature from hobby sensors are
+ * not a trained model and not a medical device. Pulse, blood oxygen (SpO2) and forehead temperature from hobby sensors are
  * noisy; the engine reports a confidence and tells the user when a signal looks wrong.
  *
  * Sample format the band sends (all fields optional, any subset per message, JSON):
  *   { "hr": 72,        // heart rate, beats per minute
  *     "ibi": 830,      // one inter-beat interval in ms (optional but needed for HRV); "ibis": [830, 845] also accepted
  *     "temp": 34.1,    // skin temperature, degrees C
- *     "gsr": 412 }     // skin conductance, any unit where HIGHER = more conductive (raw ADC is fine; see invertGsr)
+ *     "spo2": 97 }     // blood-oxygen saturation in percent (an uncalibrated estimate from a MAX30102; shown separately, not part of the stress score)
  */
 import { createPulseStabilizer } from './pulse-stabilizer.mjs';
 
@@ -39,31 +39,6 @@ export function rmssd(ibis) {
   return n >= 7 ? Math.sqrt(s / n) : NaN;
 }
 
-/** Tonic skin conductance level: the median of the samples. */
-export const scl = (vals) => median(vals);
-
-/** Phasic skin conductance responses per minute: rises above a moving baseline that are clearly bigger than the noise. */
-export function scrPerMinute(points) {            // points: [{t (ms), v}]
-  if (points.length < 20) return NaN;
-  const spanMs = points[points.length - 1].t - points[0].t;
-  if (spanMs < 15000) return NaN;
-  const vals = points.map((p) => p.v);
-  const level = median(vals);
-  if (!(level > 0)) return NaN;
-  // moving median baseline over ~6 s
-  const resid = points.map((p, i) => {
-    const win = []; for (let j = i; j >= 0 && p.t - points[j].t <= 6000; j -= 1) win.push(points[j].v);
-    return p.v - median(win);
-  });
-  const mad = median(resid.map((r) => Math.abs(r)));
-  const thr = Math.max(0.02 * level, 4 * mad);
-  let count = 0; let lastT = -1e9;
-  for (let i = 1; i < resid.length - 1; i += 1) {
-    if (resid[i] > thr && resid[i] >= resid[i - 1] && resid[i] > resid[i + 1] && points[i].t - lastT > 1500) { count += 1; lastT = points[i].t; }
-  }
-  return (count * 60000) / spanMs;
-}
-
 /** Least-squares slope in units per minute (needs >= 20 s of data). */
 export function slopePerMin(points) {
   if (points.length < 4) return NaN;
@@ -77,8 +52,8 @@ export function slopePerMin(points) {
 }
 
 // ------------------------------------------------------------------------------------------------ scoring
-export const PRIORS = Object.freeze({ hr: 72, rmssd: 40, temp: 34, scrRate: 1.5 });
-const WEIGHTS = Object.freeze({ hr: 0.25, hrv: 0.30, scl: 0.20, scr: 0.15, temp: 0.10 });
+export const PRIORS = Object.freeze({ hr: 72, rmssd: 40, temp: 34 });
+const WEIGHTS = Object.freeze({ hr: 0.40, hrv: 0.50, temp: 0.10 });   // pulse and heart-rate variability carry the estimate
 export const BANDS = Object.freeze([
   { id: 'calm', label: 'Calm', max: 30 },
   { id: 'balanced', label: 'Balanced', max: 60 },
@@ -90,19 +65,16 @@ const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 export const zToScore = (z) => 100 * sigmoid(1.1 * (clamp(z, -3, 3) - 0.25));   // baseline (z = 0) reads about 43, "Balanced"
 
 /**
- * features: { hr, rmssd, scl, scrRate, temp, tempSlope }  (NaN = not available)
- * baseline: { hr, rmssd, scl, scrRate, temp } or null; sessionRef: { scl } used for skin conductance when no baseline exists
+ * features: { hr, rmssd, temp, tempSlope, spo2 }  (NaN = not available). SpO2 is reported separately and is NOT used in the stress score.
+ * baseline: { hr, rmssd, temp } or null
  */
-export function scoreStress(f, baseline, sessionRef = {}, opts = {}) {
+export function scoreStress(f, baseline, opts = {}) {
   const W = { ...WEIGHTS, temp: opts.tempWeight ?? WEIGHTS.temp };
   const b = baseline || null;
-  const hr0 = b?.hr ?? PRIORS.hr; const rm0 = b?.rmssd ?? PRIORS.rmssd; const t0 = b?.temp ?? NaN; const sr0 = b?.scrRate ?? PRIORS.scrRate;
-  const scl0 = b?.scl ?? sessionRef.scl ?? NaN;
+  const hr0 = b?.hr ?? PRIORS.hr; const rm0 = b?.rmssd ?? PRIORS.rmssd; const t0 = b?.temp ?? NaN;
   const z = {};
   if (finite(f.hr)) z.hr = (f.hr - hr0) / Math.max(6, 0.12 * hr0);
   if (finite(f.rmssd)) z.hrv = (rm0 - f.rmssd) / (0.35 * rm0);
-  if (finite(f.scl) && finite(scl0) && f.scl > 0 && scl0 > 0) z.scl = Math.log(f.scl / scl0) / Math.log(1.25);
-  if (finite(f.scrRate)) z.scr = (f.scrRate - sr0) / 3;
   const tparts = [];
   if (finite(f.temp) && finite(t0)) tparts.push(-(f.temp - t0) / 0.5);
   if (finite(f.tempSlope)) tparts.push(-f.tempSlope / 0.15);       // skin cooling = more arousal
@@ -114,10 +86,18 @@ export function scoreStress(f, baseline, sessionRef = {}, opts = {}) {
   const zc = acc / wsum;
   const used = Object.keys(z);
   // Without a personal baseline the estimate leans on population averages, so confidence is capped at "Medium".
-  const confidence = clamp(0.1 + (z.hr !== undefined ? 0.1 : 0) + (z.hrv !== undefined ? 0.2 : 0) + (z.scl !== undefined ? 0.15 : 0)
-    + (z.scr !== undefined ? 0.05 : 0) + (z.temp !== undefined ? 0.05 : 0) + (b ? 0.35 : 0), 0, 1);
+  const confidence = clamp(0.1 + (z.hr !== undefined ? 0.15 : 0) + (z.hrv !== undefined ? 0.3 : 0) + (z.temp !== undefined ? 0.05 : 0) + (b ? 0.35 : 0), 0, 1);
   const driver = used.reduce((best, k) => (best === null || W[k] * z[k] > W[best] * z[best] ? k : best), null);
   return { score: zToScore(zc), z, zCombined: zc, used, confidence, driver };
+}
+
+// ------------------------------------------------------------------------------------------------ blood oxygen (SpO2)
+/** Plain-language level for an SpO2 estimate. A hobby sensor on the forehead is not a medical oximeter, so this only guides a re-check. */
+export function spo2Level(v) {
+  if (!finite(v)) return null;
+  if (v >= 95) return { id: 'normal', label: 'Normal range' };
+  if (v >= 92) return { id: 'slightly-low', label: 'A little low, check again' };
+  return { id: 'low', label: 'Low, check again' };
 }
 
 // ------------------------------------------------------------------------------------------------ recommendation
@@ -146,18 +126,16 @@ export function recommend(result, ctx = {}) {
   let key; let minutes; let alt; let when;
 
   const cardiac = (z.hr ?? 0) >= 0.8 && (z.hrv ?? 0) >= 0.8;
-  const skin = (z.scl ?? 0) >= 0.8 || (z.scr ?? 0) >= 0.8;
   const warm = finite(f.temp) && (z.temp ?? 0) <= -0.8;            // skin warming up noticeably
 
   if (band.id === 'high') {
     minutes = 10; when = 'Now, seated somewhere quiet.';
     if (warm) { key = 'sheetali'; alt = ['bhramari', 'chandra']; why.push('Your skin temperature is rising, and a cooling breath helps bring heat and arousal down.'); }
     else if (cardiac) { key = 'anulom'; alt = ['bhramari', 'sama']; why.push('Your pulse is up and your heart-rate variability is down; slow alternate-nostril breathing with a longer exhale steadies both.'); }
-    else { key = 'bhramari'; alt = ['anulom', 'chandra']; why.push(skin ? 'Your skin conductance shows strong arousal; the humming exhale quiets the mind quickly.' : 'The long, humming exhale is one of the fastest ways to settle a high-arousal state.'); }
+    else { key = 'bhramari'; alt = ['anulom', 'chandra']; why.push('The long, humming exhale is one of the fastest ways to settle a high-arousal state.'); }
   } else if (band.id === 'elevated') {
     minutes = score >= 70 ? 10 : 5; when = 'Within the next hour, seated.';
     if (cardiac) { key = 'anulom'; alt = ['sama', 'bhramari']; why.push('Pulse and variability both point to tension; slow alternate-nostril breathing balances them.'); }
-    else if (skin) { key = 'bhramari'; alt = ['anulom', 'sama']; why.push('Skin conductance is above your usual level; a humming exhale helps it settle.'); }
     else { key = 'sama'; alt = ['anulom', 'ujjayi']; why.push('A mild lift in stress signals; equal breathing is an easy, reliable way to bring it back down.'); }
   } else if (band.id === 'balanced') {
     minutes = 5; when = (ctx.hour ?? 12) >= 20 ? 'Tonight before bed.' : 'Any time today.';
@@ -169,6 +147,9 @@ export function recommend(result, ctx = {}) {
     why.push('You are calm. A short, smooth practice is enough to stay centred; nothing more is needed.');
   }
   if (finite(f.hr) && f.hr >= 110) why.push('Your pulse is quite fast at rest. Sit down, breathe slowly, and if you feel unwell seek medical care.');
+  if (finite(f.spo2) && f.spo2 < 94) why.push(f.spo2 < 92
+    ? `Your blood-oxygen reading is low (${Math.round(f.spo2)}%). Sensors like this often read low when contact is poor, so adjust the band and check again. If it stays low, or you feel short of breath, dizzy or unwell, get medical help rather than waiting.`
+    : `Your blood-oxygen reading is a little low (${Math.round(f.spo2)}%). Adjust the band, stay still and check again in a minute.`);
   if (result.confidence < 0.5) why.push('Confidence is low, so treat this as a rough guide (see the notes about your signals).');
 
   const p = PRANAYAMA[key];
@@ -185,12 +166,17 @@ const readJson = (storage, key) => { try { const t = storage?.getItem(key); retu
 const writeJson = (storage, key, v) => { try { storage?.setItem(key, JSON.stringify(v)); } catch { /* storage full or blocked: ignore */ } };
 
 export function createBioSense({ now = () => Date.now(), storage = null } = {}) {
-  let hrs = []; let temps = []; let gsrs = []; let ibis = []; let hums = [];   // [{t, v}]
+  let hrs = []; let temps = []; let spo2s = []; let ibis = []; let hums = [];   // [{t, v}]
   let startedAt = null; let lastSampleAt = null; let validSeconds = new Set();
   let smoothScore = NaN; let lastBand = null;
   let baseline = readJson(storage, BASELINE_KEY);
-  let config = { invertGsr: false, tempMode: 'air', ...(readJson(storage, CONFIG_KEY) || {}) };   // tempMode: 'air' (a DHT22 reads the air next to the skin) or 'skin' (a sensor touching the skin)
-  let sessionRef = {};
+  if (baseline && ('scl' in baseline || 'scrRate' in baseline)) {      // a baseline saved by an older version: drop the removed skin-conductance values
+    delete baseline.scl; delete baseline.scrRate;
+    if (baseline.hr === undefined && baseline.rmssd === undefined) { baseline = null; try { storage?.removeItem(BASELINE_KEY); } catch { /* ignore */ } } else writeJson(storage, BASELINE_KEY, baseline);
+  }
+  const savedConfig = readJson(storage, CONFIG_KEY) || {};
+  if ('invertGsr' in savedConfig) { delete savedConfig.invertGsr; writeJson(storage, CONFIG_KEY, savedConfig); }
+  let config = { tempMode: 'air', ...savedConfig };   // tempMode: 'air' (a DHT22 reads the air next to the skin) or 'skin' (a sensor touching the skin)
   const pulse = createPulseStabilizer({ now });                      // validates every beat before it is used
   let calibrating = null;                                             // { startedAt, hr: [], ... }
   const history = [];                                                 // [{t, score}] one point every few seconds
@@ -198,8 +184,8 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
   const trim = (arr, t) => { while (arr.length && t - arr[0].t > WINDOW_MS) arr.shift(); };
 
   function start() {
-    hrs = []; temps = []; gsrs = []; ibis = []; hums = []; startedAt = now(); lastSampleAt = null; validSeconds = new Set();
-    smoothScore = NaN; lastBand = null; sessionRef = {}; history.length = 0; pulse.reset();
+    hrs = []; temps = []; spo2s = []; ibis = []; hums = []; startedAt = now(); lastSampleAt = null; validSeconds = new Set();
+    smoothScore = NaN; lastBand = null; history.length = 0; pulse.reset();
   }
 
   /** Feed one message from the band. Returns true if anything usable was in it. */
@@ -220,11 +206,11 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
     }
     if (finite(msg.temp) && msg.temp >= 20 && msg.temp <= 45) { temps.push({ t, v: msg.temp }); used = true; }
     if (finite(msg.hum) && msg.hum >= 0 && msg.hum <= 100) { hums.push({ t, v: msg.hum }); used = true; }
-    if (finite(msg.gsr) && msg.gsr >= 0) { gsrs.push({ t, v: config.invertGsr ? 1 / Math.max(msg.gsr, 1e-6) : msg.gsr }); used = true; }
+    if (finite(msg.spo2) && msg.spo2 >= 70 && msg.spo2 <= 100) { spo2s.push({ t, v: msg.spo2 }); used = true; }
     if (!used) return false;
     lastSampleAt = t;
-    trim(hrs, t); trim(temps, t); trim(gsrs, t); trim(ibis, t); trim(hums, t);
-    if (startedAt !== null && (hrs.length || gsrs.length)) validSeconds.add(Math.floor((t - startedAt) / 1000));
+    trim(hrs, t); trim(temps, t); trim(spo2s, t); trim(ibis, t); trim(hums, t);
+    if (startedAt !== null && (hrs.length || temps.length)) validSeconds.add(Math.floor((t - startedAt) / 1000));
     if (calibrating) { calibrating.n += 1; }
     return true;
   }
@@ -234,14 +220,12 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
   function features(t = now()) {
     const hr15 = since(hrs, t, 15000).map((p) => p.v);
     const ibi60 = since(ibis, t, 60000).map((p) => p.v);
-    const g20 = since(gsrs, t, 20000).map((p) => p.v);
-    const g60 = since(gsrs, t, 60000);
+    const sp = since(spo2s, t, 60000);
     const t60 = since(temps, t, 60000);
     return {
       hr: (() => { const pr = pulse.reading(); return pr.state === 'stable' ? pr.bpm : NaN; })(),   // only a stable, validated reading is ever shown
       rmssd: rmssd(ibi60),
-      scl: g20.length >= 10 ? scl(g20) : NaN,
-      scrRate: scrPerMinute(g60),
+      spo2: sp.length >= 2 ? median(sp.slice(-5).map((p) => p.v)) : NaN,      // median of the latest few valid readings
       temp: t60.length >= 3 ? median(t60.slice(-10).map((p) => p.v)) : NaN,
       tempSlope: slopePerMin(t60),
       hum: since(hums, t, 60000).length >= 2 ? median(since(hums, t, 60000).slice(-6).map((p) => p.v)) : NaN,
@@ -251,11 +235,7 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
   function quality(f, t = now()) {
     const issues = [];
     if (startedAt !== null && !since(hrs, t, 15000).length) issues.push({ id: 'pulse', text: 'No pulse detected. Check that the pulse sensor sits snugly on the skin (temple or forehead) and stays still.' });
-    const g = since(gsrs, t, 20000).map((p) => p.v);
-    if (g.length >= 10) {
-      const lo = Math.min(...g); const hi = Math.max(...g); const m = median(g);
-      if (m <= 0 || (hi - lo) / Math.max(m, 1e-9) < 0.0005) issues.push({ id: 'gsr', text: 'Skin conductance looks flat. Check that both electrodes touch the skin; a little moisture helps.' });
-    } else if (startedAt !== null && !g.length) issues.push({ id: 'gsr', text: 'No skin-conductance signal. Check the electrodes and wiring.' });
+    if (startedAt !== null && since(hrs, t, 15000).length && !since(spo2s, t, 45000).length && t - startedAt > 25000) issues.push({ id: 'spo2', text: 'No blood-oxygen (SpO2) reading yet. Keep the band snug and very still for 10 to 20 seconds; a reading is only shown when the signal is clean.' });
     const tt = since(temps, t, 15000);
     if (startedAt !== null && !tt.length) issues.push({ id: 'temp', text: 'No temperature reading. Check the temperature sensor.' });
     else if (config.tempMode === 'skin' && tt.length && median(tt.map((p) => p.v)) < 28) issues.push({ id: 'temp', text: 'Temperature is below normal skin range. The sensor may not be touching the skin.' });
@@ -275,8 +255,7 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
 
   function analyze(t = now()) {
     const f = features(t);
-    if (!finite(sessionRef.scl) && finite(f.scl) && startedAt !== null && t - startedAt >= 20000) sessionRef = { scl: f.scl };
-    const r = scoreStress(f, baseline, sessionRef, { tempWeight: config.tempMode === 'air' ? 0.04 : 0.10 });
+    const r = scoreStress(f, baseline, { tempWeight: config.tempMode === 'air' ? 0.04 : 0.10 });
     r.features = f;
     if (finite(r.score)) {
       smoothScore = finite(smoothScore) ? smoothScore + 0.3 * (r.score - smoothScore) : r.score;
@@ -293,7 +272,7 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
     r.issues = quality(f, t);
     r.hasBaseline = !!baseline;
     r.recommendation = recommend(r, { hour: new Date(t).getHours() });
-    if (finite(f.scl) && baseline?.scl > 0) r.sclChangePct = (f.scl / baseline.scl - 1) * 100;   // only meaningful against a real baseline
+    r.spo2 = finite(f.spo2) ? { value: f.spo2, level: spo2Level(f.spo2) } : null;
     return r;
   }
 
@@ -304,13 +283,11 @@ export function createBioSense({ now = () => Date.now(), storage = null } = {}) 
     if (!calibrating) return null;
     const win = t - calibrating.startedAt; calibrating = null;
     const f = features(t);
-    const g = since(gsrs, t, Math.min(win, 120000)).map((p) => p.v);
     const b = {
       hr: finite(f.hr) ? f.hr : undefined, rmssd: finite(f.rmssd) ? f.rmssd : undefined,
-      scl: g.length >= 20 ? median(g) : undefined, scrRate: finite(f.scrRate) ? f.scrRate : undefined,
       temp: finite(f.temp) ? f.temp : undefined, at: t,
     };
-    if (b.hr === undefined && b.scl === undefined) return null;
+    if (b.hr === undefined && b.rmssd === undefined) return null;
     baseline = b; writeJson(storage, BASELINE_KEY, b);
     return b;
   }
@@ -336,7 +313,7 @@ export function demoSample(tSec, scenario = 'mixed', rand = Math.random) {
     hr: Math.round(hr * 10) / 10,
     ibi: Math.round(ibi),
     temp: Math.round((34.4 - 0.9 * stress + noise(0.03)) * 100) / 100,
-    gsr: Math.round((300 + 260 * stress + noise(4) + (rand() < 0.01 + 0.04 * stress ? 30 : 0)) * 10) / 10,
+    spo2: Math.round(97.6 - 1.0 * stress + noise(0.6)),
   };
 }
 
