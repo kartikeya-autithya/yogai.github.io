@@ -495,7 +495,11 @@ export function createContinuousMount({
     const speed = Math.round((settings.manualSpeedPct / 100) * 1000) * (direction < 0 ? -1 : 1);
     return axis === 'yaw' ? setManual(speed, 0) : setManual(0, speed);
   }
-  function jogStop() { manual = [0, 0]; manualUntil = 0; }
+  function jogStop() {
+    // Preserve a short movement window after release so a quick tap
+    // cannot be cancelled before the next 50 ms velocity update.
+    manualUntil = manualUntil > now() ? now() + 250 : 0;
+  }
 
   function startTracking() {
     if (!connected || !handshakeOk) throw new Error('Connect the Arduino before starting servo tracking.');
