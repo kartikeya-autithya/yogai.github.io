@@ -398,6 +398,7 @@ export function createContinuousMount({
     diag.length = 0;
     const callbacks = {
       baudRate: 115200,
+      bluetoothBaudRate: 9600,
       bootWaitMs: resetOnConnect ? 2500 : 300,
       assertDtr: resetOnConnect,
       onStatus,

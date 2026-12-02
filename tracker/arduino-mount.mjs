@@ -260,9 +260,10 @@ export class WebUsbCdcTransport {
 }
 
 export class WebSerialTransport {
-  constructor({ baudRate, bootWaitMs, onStatus, onLine, onDisconnect }) {
+  constructor({ baudRate, bluetoothBaudRate = 9600, bootWaitMs, onStatus, onLine, onDisconnect }) {
     this.serialApi = globalThis.navigator?.serial;
     this.baudRate = baudRate;
+    this.bluetoothBaudRate = bluetoothBaudRate;
     this.bootWaitMs = bootWaitMs;
     this.onStatus = onStatus;
     this.onLine = onLine;
@@ -283,13 +284,16 @@ export class WebSerialTransport {
     const port = await this.serialApi.requestPort();
     this.port = port;
     this.closing = false;
+    const portInfo = port.getInfo?.() ?? {};
+    const isBluetooth = portInfo.bluetoothServiceClassId !== undefined;
+    const activeBaudRate = isBluetooth ? this.bluetoothBaudRate : this.baudRate;
     try {
-      await port.open({ baudRate: this.baudRate, bufferSize: 256 });
+      await port.open({ baudRate: activeBaudRate, bufferSize: 256 });
       if (!port.readable || !port.writable) throw new Error('The selected device did not expose serial streams.');
       this.reader = port.readable.getReader();
       this.writer = port.writable.getWriter();
       this.readTask = this.readLoop();
-      this.onStatus('USB serial opened. Waiting for the Uno to restart…', 'info');
+      this.onStatus(`${isBluetooth ? 'Bluetooth SPP' : 'USB serial'} opened at ${activeBaudRate} baud. Waiting for the device…`, 'info');
       await sleep(this.bootWaitMs);
       if (!this.port || this.closing) throw new Error('The Arduino serial connection ended while starting.');
       this.connected = true;
