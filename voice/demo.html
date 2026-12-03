@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YogAI voice demo</title>
+<style>
+  :root { --bg:#fff; --fg:#1b1b1b; --muted:#666; --card:#f3f3f1; --accent:#3b6e5a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161616; --fg:#eee; --muted:#9a9a9a; --card:#232323; --accent:#7cc4a6; } }
+  body { font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); max-width:640px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.2rem; }
+  .card { background:var(--card); border-radius:12px; padding:12px 14px; margin:12px 0; }
+  button { font:inherit; padding:10px 14px; border-radius:10px; border:1px solid var(--accent); background:transparent; color:var(--fg); margin:4px 4px 4px 0; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  input { font:inherit; padding:10px; width:calc(100% - 90px); border-radius:10px; border:1px solid var(--muted); background:var(--bg); color:var(--fg); }
+  #state { font-weight:600; }
+  #log { font-size:.9rem; max-height:240px; overflow:auto; white-space:pre-wrap; }
+  .muted { color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<h1>YogAI voice demo</h1>
+<p class="muted">Standalone test page with a fake app behind it. Works best in Chrome. Say “Hey YogAI, pause the session”, or use the text box if you have no mic.</p>
+
+<div class="card">
+  <div>Voice: <span id="state">off</span></div>
+  <button class="primary" id="start">Start voice</button>
+  <button id="talk">Tap to talk</button>
+  <button id="stop">Stop</button>
+</div>
+
+<div class="card">
+  <div>Session: <b id="session">not started</b></div>
+  <div>Pose detection: <b id="pose">off</b></div>
+  <div>Exercise: <b id="ex">–</b></div>
+  <div>Screen: <b id="screen">home</b></div>
+</div>
+
+<div class="card">
+  <input id="txt" placeholder="Type a command, e.g. skip this exercise">
+  <button id="send">Send</button>
+</div>
+
+<div class="card"><div id="log"></div></div>
+
+<script type="module">
+import { VoiceAssistant } from './voice-core.mjs';
+
+const $ = (id) => document.getElementById(id);
+const exercises = ['Mountain pose', 'Downward dog', 'Warrior II', 'Tree pose', 'Child’s pose'];
+const app = { session: 'not started', pose: 'off', i: 0, screen: 'home' };
+const render = () => {
+  $('session').textContent = app.session;
+  $('pose').textContent = app.pose;
+  $('ex').textContent = app.session === 'not started' ? '–' : exercises[app.i];
+  $('screen').textContent = app.screen;
+};
+const log = (m) => { $('log').textContent = new Date().toLocaleTimeString() + '  ' + m + '\n' + $('log').textContent; };
+
+// In real YogAI these would call your existing functions.
+const actions = {
+  start_practice: async () => { app.session = 'running'; app.i = 0; render(); return `Starting your daily practice. First up: ${exercises[0]}.`; },
+  pause:          async () => { if (app.session !== 'running') return 'There is no running session.'; app.session = 'paused'; render(); return 'Paused.'; },
+  resume:         async () => { if (app.session !== 'paused') return 'Nothing is paused.'; app.session = 'running'; render(); return 'Resuming.'; },
+  skip:           async () => { if (app.session === 'not started') return 'No session is running.'; app.i = (app.i + 1) % exercises.length; render(); return `Next: ${exercises[app.i]}.`; },
+  previous:       async () => { app.i = (app.i + exercises.length - 1) % exercises.length; render(); return `Back to ${exercises[app.i]}.`; },
+  end_session:    async () => { app.session = 'not started'; render(); return 'Session ended. Nice work.'; },
+  start_pose_detection: async () => { app.pose = 'on'; render(); return 'Pose detection is on.'; },
+  stop_pose_detection:  async () => { app.pose = 'off'; render(); return 'Pose detection is off.'; },
+  explain_pose:   async () => app.session === 'not started' ? 'Start a session and I can explain the current pose.' : `For ${exercises[app.i]}: this is a placeholder explanation.`,
+  show_progress:  async () => { app.screen = 'progress'; render(); return 'Here is your progress.'; },
+  open_history:   async () => { app.screen = 'history'; render(); return 'Opening your history.'; },
+  open_settings:  async () => { app.screen = 'settings'; render(); return 'Opening settings.'; },
+};
+
+const va = new VoiceAssistant({
+  actions,
+  // Fallback is a stub here; the real AI hookup is a later decision.
+  ask: async (text) => `I heard "${text}", but I can't answer questions yet.`,
+});
+
+va.addEventListener('state', (e) => { $('state').textContent = e.detail.state; });
+va.addEventListener('heard', (e) => log(`heard: "${e.detail.text}" -> ${e.detail.intent ?? 'no local match'}`));
+va.addEventListener('reply', (e) => log(`reply: ${e.detail.text}`));
+va.addEventListener('error', (e) => log(`error: ${e.detail.message}`));
+
+if (!VoiceAssistant.supported) log('Speech recognition is not supported here. Use the text box.');
+
+$('start').onclick = () => va.start();
+$('talk').onclick = () => va.listenNow();
+$('stop').onclick = () => va.stop();
+const send = () => { const v = $('txt').value.trim(); if (v) { va.handleText(v); $('txt').value = ''; } };
+$('send').onclick = send;
+$('txt').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+render();
+</script>
+</body>
+</html>

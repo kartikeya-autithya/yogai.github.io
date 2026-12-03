@@ -31,7 +31,12 @@ const BASE_SYSTEM_INSTRUCTION =
   "relevant practices - but you are not a medical professional and " +
   "this is not a diagnosis. For anything severe, persistent, or " +
   "unclear, say so plainly and suggest they also see a doctor or " +
-  "physical therapist alongside any yoga-based suggestions.";
+  "physical therapist alongside any yoga-based suggestions. " +
+  "Speak as YogAI: calm, warm, knowledgeable and concise. For poses, give " +
+  "clear beginner-friendly steps, breathing, common mistakes and gentle " +
+  "modifications when relevant. Never present health benefits as " +
+  "guaranteed. Never diagnose or interpret physiological readings as a " +
+  "medical or mental-health condition.";
 
 function buildSystemInstruction(appContext, masterSpecialization) {
   let instruction = BASE_SYSTEM_INSTRUCTION;
@@ -40,18 +45,65 @@ function buildSystemInstruction(appContext, masterSpecialization) {
   return instruction;
 }
 
-// Gemini expects roles "user" and "model" (not "assistant").
-function toGeminiContents(history, latestMessage) {
-  const contents = (Array.isArray(history) ? history : [])
+// Workers AI chat format: roles "system" | "user" | "assistant".
+// History is capped to the last 10 messages (5 turns), and each message is
+// trimmed, so input tokens (and free-quota usage) stay bounded.
+const MAX_HISTORY_MESSAGES = 10;
+const MAX_HISTORY_CHARS = 1500;
+function toMessages(systemText, history, latestMessage) {
+  const past = (Array.isArray(history) ? history : [])
     .filter(m => m && typeof m.content === "string" && (m.role === "user" || m.role === "assistant"))
-    .slice(-20) // cap history length to keep requests bounded
-    .map(m => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-  contents.push({ role: "user", parts: [{ text: latestMessage }] });
-  return contents;
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map(m => ({ role: m.role, content: m.content.slice(0, MAX_HISTORY_CHARS) }));
+  return [
+    { role: "system", content: systemText },
+    ...past,
+    { role: "user", content: latestMessage },
+  ];
 }
+
+// --- Workers AI call with typed errors + bounded retry ------------------
+const DEFAULT_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+const AI_MAX_TOKENS = 700;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function classifyAiError(err) {
+  const msg = String(err?.message || err || "");
+  if (/4006|daily free allocation|used up your daily/i.test(msg)) return "quota";
+  if (/5007|no such model|model.*(not found|unavailable|deprecated)|unknown model/i.test(msg)) return "model";
+  if (/3036|3040|429|rate limit|too many requests|capacity/i.test(msg)) return "rate";
+  if (/400|invalid|bad request|too long|context length/i.test(msg)) return "bad_request";
+  return "transient";
+}
+
+async function runChatModel(env, messages) {
+  const model = env.AI_MODEL || DEFAULT_AI_MODEL;
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {      // 1 try + at most 1 retry
+    try {
+      const out = await env.AI.run(model, { messages, max_tokens: AI_MAX_TOKENS });
+      const text = typeof out === "string" ? out
+        : out?.response ?? out?.choices?.[0]?.message?.content ?? "";
+      if (!String(text).trim()) throw new Error("empty response");
+      return { ok: true, text: String(text).trim() };
+    } catch (err) {
+      lastErr = err;
+      const kind = classifyAiError(err);
+      console.error(`[api/chat] AI error (attempt ${attempt + 1}, ${kind}, model ${model}):`, String(err?.message || err).slice(0, 300));
+      if (kind !== "transient" && kind !== "rate") break;   // never retry quota/model/bad-request
+      if (attempt === 0) await sleep(kind === "rate" ? 1500 : 600);
+    }
+  }
+  return { ok: false, kind: classifyAiError(lastErr) };
+}
+
+const AI_ERROR_RESPONSES = {
+  quota:       [429, "YogAI's free AI allowance for today has been used up. It resets daily at 5:30 AM IST - please try again then."],
+  rate:        [429, "The Yoga Assistant is busy right now. Please wait a few seconds and try again."],
+  model:       [503, "The Yoga Assistant's AI model is not available right now. Please try again later."],
+  bad_request: [400, "That message couldn't be processed. Try shortening it or rephrasing."],
+  transient:   [502, "Sorry, the Yoga Assistant hit a temporary problem. Please try again."],
+};
 
 function corsHeaders(allowedOrigin) {
   return {
@@ -220,9 +272,9 @@ export default {
       return jsonResponse({ error: "Too many requests - please wait a few minutes and try again." }, 429, allowedOrigin);
     }
 
-    if (!env.GEMINI_API_KEY) {
-      console.error("[api/chat] GEMINI_API_KEY secret is not set.");
-      return jsonResponse({ error: "Sorry, the Yoga Assistant is temporarily unavailable. Please try again." }, 500, allowedOrigin);
+    if (!env.AI) {
+      console.error("[api/chat] Workers AI binding \"AI\" is not configured in wrangler.jsonc.");
+      return jsonResponse({ error: "Sorry, the Yoga Assistant is not configured yet." }, 500, allowedOrigin);
     }
 
     let body;
@@ -256,7 +308,7 @@ const CREATOR_ANSWER =
     }
 
     // Fixed, exact-text response for "who made/created you" - bypasses
-    // Gemini entirely so the wording is always verbatim, never paraphrased.
+    // the AI model entirely so the wording is always verbatim, never paraphrased.
     if (CREATOR_QUESTION_PATTERNS.some(re => re.test(message))) {
       return jsonResponse({ reply: CREATOR_ANSWER }, 200, allowedOrigin);
     }
@@ -264,44 +316,14 @@ const CREATOR_ANSWER =
     const safeAppContext = typeof appContext === "string" ? appContext.slice(0, 30000) : "";
     const safeSpecialization = typeof systemPrompt === "string" ? systemPrompt.slice(0, 2000) : "";
 
-    const contents = toGeminiContents(history, message);
     const systemInstructionText = buildSystemInstruction(safeAppContext, safeSpecialization);
-    const model = env.GEMINI_MODEL || "gemini-3.6-flash";
+    const messages = toMessages(systemInstructionText, history, message);
 
-    try {
-      const geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": env.GEMINI_API_KEY,
-          },
-          body: JSON.stringify({
-            contents,
-            systemInstruction: { parts: [{ text: systemInstructionText }] },
-          }),
-        }
-      );
-
-      if (!geminiRes.ok) {
-        const errBody = await geminiRes.text();
-        console.error("[api/chat] Gemini request failed:", geminiRes.status, errBody);
-        return jsonResponse({ error: "Sorry, the Yoga Assistant is temporarily unavailable. Please try again." }, 502, allowedOrigin);
-      }
-
-      const data = await geminiRes.json();
-      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-      if (!reply) {
-        console.error("[api/chat] Gemini returned no text content.");
-        return jsonResponse({ error: "Sorry, the Yoga Assistant is temporarily unavailable. Please try again." }, 502, allowedOrigin);
-      }
-
-      return jsonResponse({ reply }, 200, allowedOrigin);
-    } catch (err) {
-      console.error("[api/chat] Unexpected error:", err?.message || err);
-      return jsonResponse({ error: "Sorry, the Yoga Assistant is temporarily unavailable. Please try again." }, 502, allowedOrigin);
+    const result = await runChatModel(env, messages);
+    if (!result.ok) {
+      const [status, text] = AI_ERROR_RESPONSES[result.kind] || AI_ERROR_RESPONSES.transient;
+      return jsonResponse({ error: text, code: result.kind }, status, allowedOrigin);
     }
+    return jsonResponse({ reply: result.text }, 200, allowedOrigin);
   },
 };

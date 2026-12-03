@@ -10,9 +10,13 @@
   // GEMINI_API_KEY is deliberately NOT here - it's set as a secret
   // (see worker/README.md), never written to this file.
   "vars": {
-    "GEMINI_MODEL": "gemini-3.5-flash",
+    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
     "ALLOWED_ORIGIN": "https://kartikeya-autithya.github.io"
   },
+
+  // Workers AI binding (free tier: 10,000 Neurons/day). Used by /api/chat.
+  // GEMINI_API_KEY is still used by /api/tts (voice) - keep that secret.
+  "ai": { "binding": "AI" },
 
   // Yog Kriyas storage. After running:
   //   npx wrangler kv namespace create KRIYAS_KV

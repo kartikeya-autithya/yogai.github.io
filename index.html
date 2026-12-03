@@ -7215,5 +7215,126 @@ const MEDITATION_ASSETS = {
   window.stopMeditationAudio = function(){ if(running || tick) cleanup(false); };
 })();
 </script>
+<style>
+#bs-live{font-family:inherit;color:#e8e8e8}
+#bs-live .bs-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+#bs-live .bs-card{background:rgba(255,255,255,.06);border-radius:14px;padding:14px;text-align:center}
+#bs-live .bs-val{font-size:2rem;font-weight:700}
+#bs-live .bs-lbl{opacity:.7;font-size:.85rem}
+#bs-live .bs-tag{display:inline-block;font-size:.65rem;padding:2px 7px;border-radius:99px;margin-top:6px}
+#bs-live .LIVE{background:#1f9d55;color:#fff}
+#bs-live .LAST{background:#b7791f;color:#fff}
+#bs-live .EST{background:#555;color:#fff}
+#bs-live .bs-bar{height:6px;background:rgba(255,255,255,.12);border-radius:99px;margin:14px 0;overflow:hidden}
+#bs-live .bs-bar>i{display:block;height:100%;width:0;background:#4caf50;transition:width .9s linear}
+#bs-live button{width:100%;padding:12px;border:0;border-radius:12px;background:#4caf50;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;margin-top:8px}
+#bs-live .bs-rep h3{margin:16px 0 6px}
+#bs-live .bs-prana{background:rgba(255,255,255,.06);border-radius:12px;padding:12px;margin:8px 0}
+#bs-live .bs-note{opacity:.6;font-size:.75rem;margin-top:12px}
+</style>
+
+<script>
+const BioSenseLive = (() => {
+  const FALLBACK = { bpm: 72, spo2: 98, temp: 36.5 };
+  const RANGE = { bpm:[45,180], spo2:[90,100], temp:[32,40], gsr:[0,1023] };
+  const STALE_MS = 3000, SESSION_S = 60, MIN_SAMPLES = 5;
+  let root, last, lastAt, samples, startAt, tick, done;
+
+  const ok = (k,v) => Number.isFinite(v) && v >= RANGE[k][0] && v <= RANGE[k][1];
+  const median = a => { const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+  const fmt = (k,v) => k==='temp' ? v.toFixed(1) : Math.round(v);
+
+  function reset(){ last={}; lastAt={}; samples={bpm:[],spo2:[],temp:[],gsr:[]}; startAt=Date.now(); done=false; }
+
+  function push(s){
+    if (done) return;
+    const now = Date.now();
+    for (const k of Object.keys(RANGE)) {
+      if (s[k] == null) continue;
+      const v = Number(s[k]);
+      if (ok(k,v)) { last[k]=v; lastAt[k]=now; samples[k].push(v); }
+    }
+  }
+
+  function current(k){
+    if (last[k] != null) return { v:last[k], tag: Date.now()-lastAt[k] < STALE_MS ? 'LIVE' : 'LAST' };
+    return { v:FALLBACK[k], tag:'EST' };
+  }
+
+  function card(k,label,unit){
+    const c = current(k);
+    return `<div class="bs-card"><div class="bs-val">${fmt(k,c.v)}<small>${unit}</small></div>
+      <div class="bs-lbl">${label}</div><span class="bs-tag ${c.tag}">${c.tag}</span></div>`;
+  }
+
+  function renderLive(){
+    const el = Math.min(SESSION_S, (Date.now()-startAt)/1000);
+    const g = current('gsr');
+    root.innerHTML = `<div class="bs-grid">
+      ${card('bpm','Heart Rate',' BPM')}${card('spo2','SpO₂',' %')}${card('temp','Temperature',' °C')}
+      <div class="bs-card"><div class="bs-val">${last.gsr!=null?Math.round(g.v):'--'}</div>
+        <div class="bs-lbl">Skin Conductance</div>${last.gsr!=null?`<span class="bs-tag ${g.tag}">${g.tag}</span>`:''}</div>
+    </div>
+    <div class="bs-bar"><i style="width:${(el/SESSION_S*100).toFixed(0)}%"></i></div>
+    <button id="bs-finish">Finish &amp; see report</button>`;
+    root.querySelector('#bs-finish').onclick = finish;
+    if (el >= SESSION_S) finish();
+  }
+
+  function finish(){
+    if (done) return;
+    done = true; clearInterval(tick);
+    const res = {};
+    for (const k of ['bpm','spo2','temp']) {
+      const real = samples[k].length >= MIN_SAMPLES;
+      res[k] = { v: real ? median(samples[k]) : FALLBACK[k], est: !real };
+    }
+    let score = Math.max(0, Math.min(50, (res.bpm.v-65)/35*50));
+    if (res.spo2.v < 95) score += 10;
+    if (samples.gsr.length >= MIN_SAMPLES) {
+      const base = median(samples.gsr.slice(0,MIN_SAMPLES)) || 1;
+      const avg = median(samples.gsr);
+      score += Math.max(0, Math.min(40, (avg-base)/base*100));
+    }
+    score = Math.round(Math.min(100, score));
+    const level = score < 30 ? 'Low' : score < 60 ? 'Moderate' : 'High';
+
+    const PRANA = {
+      Low: [
+        ['Anulom Vilom (Alternate Nostril)','5 min — inhale left, exhale right, then reverse. Keeps your calm balanced.'],
+        ['Kapalabhati (Skull Shining)','2 rounds of 30 quick exhales — gentle energy boost. Skip if dizzy.']],
+      Moderate: [
+        ['Bhramari (Humming Bee)','5 min — inhale deeply, hum on the exhale. Settles the mind quickly.'],
+        ['Anulom Vilom','5 min at a slow, even pace to balance the nervous system.']],
+      High: [
+        ['Extended-Exhale Breathing (4:8)','5 min — inhale 4 counts, exhale 8 counts. Directly lowers heart rate.'],
+        ['Bhramari (Humming Bee)','5 min — calming vibration for an overactive mind.'],
+        ['Chandra Bhedana (Left Nostril)','3 min — inhale left, exhale right. Cooling and relaxing.']]
+    }[level];
+
+    root.innerHTML = `<div class="bs-rep">
+      <h3>Session Report</h3>
+      <div class="bs-grid">
+        <div class="bs-card"><div class="bs-val">${fmt('bpm',res.bpm.v)}</div><div class="bs-lbl">Avg BPM${res.bpm.est?' (est.)':''}</div></div>
+        <div class="bs-card"><div class="bs-val">${fmt('spo2',res.spo2.v)}%</div><div class="bs-lbl">Avg SpO₂${res.spo2.est?' (est.)':''}</div></div>
+        <div class="bs-card"><div class="bs-val">${fmt('temp',res.temp.v)}°C</div><div class="bs-lbl">Avg Temp${res.temp.est?' (est.)':''}</div></div>
+        <div class="bs-card"><div class="bs-val">${level}</div><div class="bs-lbl">Stress Level (${score}/100)</div></div>
+      </div>
+      <h3>Recommended Pranayama</h3>
+      ${PRANA.map(p=>`<div class="bs-prana"><b>${p[0]}</b><br>${p[1]}</div>`).join('')}
+      <button id="bs-again">Measure again</button>
+      <div class="bs-note">Wellness estimate only — not a medical diagnosis. "(est.)" means not enough sensor data, so a typical value was used.</div>
+    </div>`;
+    root.querySelector('#bs-again').onclick = start;
+  }
+
+  function start(){ reset(); clearInterval(tick); renderLive(); tick = setInterval(renderLive, 1000); }
+  function init(selector='#bs-live'){ root = document.querySelector(selector); if(root) start(); }
+
+  return { init, push, start, finish };
+})();
+document.addEventListener('DOMContentLoaded', () => BioSenseLive.init('#bs-live'));
+</script>
+
 </body>
 </html>
