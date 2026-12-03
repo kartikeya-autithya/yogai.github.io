@@ -162,6 +162,13 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     for (const s of list) {
       if (Array.isArray(s.dbg)) { dbgPush(s.dbg); continue; }      // raw/filtered/peak stream (firmware DEBUG_STREAM)
       bio.ingest(s);
+      try {
+        if (typeof BioSenseLive !== 'undefined') {
+          const pr = bio.pulseReading(); const stable = pr.state === 'stable' && fin(pr.bpm);
+          const raw = fin(s.hr) ? s.hr : (fin(s.ibi) && s.ibi > 0 ? 60000 / s.ibi : NaN);
+          BioSenseLive.push({ bpm: stable ? pr.bpm : raw, bpmOk: stable, spo2: s.spo2, temp: s.temp });
+        }
+      } catch (e) { /* new screen must never break the old one */ }
       if (fin(s.hr) || fin(s.ibi)) ui.live.hr = t;
       if (fin(s.spo2)) ui.live.spo2 = t;
       if (fin(s.temp)) ui.live.temp = t;
@@ -171,7 +178,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     stopSource(); ui.error = ''; if (!ui.usbConn) ui.band = null; ui.connecting = false; ui.statusMsg = '';
     if (ui.source.startsWith('demo')) {
       const sc = ui.source.split('-')[1] || 'mixed'; ui.demoT0 = now();
-      ui.demoTimer = setInterval(() => bio.ingest(demoSample((now() - ui.demoT0) / 1000, sc)), 250);
+      ui.demoTimer = setInterval(() => ingestList([demoSample((now() - ui.demoT0) / 1000, sc)]), 250);
     } else if (ui.source === 'usb') {
       // Already connected with the Connect Arduino button: data is flowing, nothing to do.
       // Not connected yet: ask for the Arduino now (still inside the Measure click, so the browser allows the chooser).
@@ -442,7 +449,10 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     }
     if (ui.connecting) { renderProcessing(st, { title: 'Connecting to your Arduino', text: ui.statusMsg || 'Choose your Arduino in the pop-up. The board restarts when it connects, which takes a couple of seconds.', sub: 'connecting' }); return; }
     if (st.state === 'waiting') { renderProcessing(st, { title: 'Waiting for your band', text: 'No data yet. Check that the band is on and connected.', sub: 'waiting' }); return; }
-    if (st.state === 'processing' || (st.state === 'lost' && st.progress < 1)) { renderProcessing(st, { title: 'Reading your signals', text: `Sit tight and relax, this will take up to ${READY_SECONDS} seconds`, sub: 'processing' }); return; }
+    if (st.state !== 'processing' && st.state !== 'lost') ui.bsLive = false;
+    if (st.state === 'processing' || (st.state === 'lost' && st.progress < 1)) {
+      if (!ui.bsLive) { ui.bsLive = true; try { if (typeof BioSenseLive !== 'undefined') BioSenseLive.open(); } catch (e) { console.warn(e); } }
+      renderProcessing(st, { title: 'Reading your signals', text: `Sit tight and relax, this will take up to ${READY_SECONDS} seconds`, sub: 'processing' }); return; }
     renderResult(st);
   }
 
@@ -472,6 +482,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
   screen.addEventListener('change', (e) => { if (!e.target) return; if (e.target.id === 'bs-skin') bio.setConfig({ tempMode: e.target.checked ? 'skin' : 'air' }); });
   screen.addEventListener('input', (e) => { if (e.target && e.target.id === 'bs-url') { ui.url = e.target.value; } });
 
-  win.showBioSense = function showBioSense() { win.goToScreen('biosense'); ui.view = ''; render(); };
+  if (typeof BioSenseLive !== 'undefined') BioSenseLive.onDone = () => { try { stop(); } catch (e) { /* ignore */ } };
+  win.showBioSense = function showBioSense() { win.goToScreen('biosense'); ui.view = ''; ui.bsLive = false; render(); };
   return { bio, ui, render, begin, stop, screen };
 }

@@ -7215,126 +7215,141 @@ const MEDITATION_ASSETS = {
   window.stopMeditationAudio = function(){ if(running || tick) cleanup(false); };
 })();
 </script>
-<style>
-#bs-live{font-family:inherit;color:#e8e8e8}
-#bs-live .bs-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-#bs-live .bs-card{background:rgba(255,255,255,.06);border-radius:14px;padding:14px;text-align:center}
-#bs-live .bs-val{font-size:2rem;font-weight:700}
-#bs-live .bs-lbl{opacity:.7;font-size:.85rem}
-#bs-live .bs-tag{display:inline-block;font-size:.65rem;padding:2px 7px;border-radius:99px;margin-top:6px}
-#bs-live .LIVE{background:#1f9d55;color:#fff}
-#bs-live .LAST{background:#b7791f;color:#fff}
-#bs-live .EST{background:#555;color:#fff}
-#bs-live .bs-bar{height:6px;background:rgba(255,255,255,.12);border-radius:99px;margin:14px 0;overflow:hidden}
-#bs-live .bs-bar>i{display:block;height:100%;width:0;background:#4caf50;transition:width .9s linear}
-#bs-live button{width:100%;padding:12px;border:0;border-radius:12px;background:#4caf50;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;margin-top:8px}
-#bs-live .bs-rep h3{margin:16px 0 6px}
-#bs-live .bs-prana{background:rgba(255,255,255,.06);border-radius:12px;padding:12px;margin:8px 0}
-#bs-live .bs-note{opacity:.6;font-size:.75rem;margin-top:12px}
-</style>
 
+
+<!-- BIOSENSE-LIVE:START -->
+<style>
+#bs-overlay{position:fixed;inset:0;z-index:99999;background:#0f1115;color:#e8e8e8;overflow:auto;padding:20px;font-family:inherit}
+#bs-overlay .bs-wrap{max-width:520px;margin:0 auto}
+#bs-overlay .bs-x{position:absolute;top:14px;right:18px;background:none;border:0;color:#fff;font-size:1.6rem;cursor:pointer}
+#bs-overlay h2{margin:30px 0 6px}
+#bs-overlay .bs-msg{opacity:.8;margin:6px 0 16px}
+#bs-overlay .bs-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+#bs-overlay .bs-card{background:rgba(255,255,255,.07);border-radius:14px;padding:14px;text-align:center}
+#bs-overlay .bs-val{font-size:2.1rem;font-weight:700}
+#bs-overlay .bs-val small{font-size:.9rem;font-weight:400;opacity:.7}
+#bs-overlay .bs-lbl{opacity:.7;font-size:.85rem}
+#bs-overlay .bs-tag{display:inline-block;font-size:.65rem;padding:2px 7px;border-radius:99px;margin-top:6px;color:#fff}
+#bs-overlay .LIVE{background:#1f9d55}#bs-overlay .LAST{background:#b7791f}
+#bs-overlay .bs-bar{height:8px;background:rgba(255,255,255,.12);border-radius:99px;margin:16px 0;overflow:hidden}
+#bs-overlay .bs-bar>i{display:block;height:100%;width:0;background:#4caf50;transition:width .4s}
+#bs-overlay button.bs-btn{width:100%;padding:12px;border:0;border-radius:12px;background:#4caf50;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;margin-top:10px}
+#bs-overlay .bs-prana{background:rgba(255,255,255,.07);border-radius:12px;padding:12px;margin:8px 0}
+#bs-overlay .bs-note{opacity:.6;font-size:.75rem;margin-top:14px}
+</style>
 <script>
 const BioSenseLive = (() => {
-  const FALLBACK = { bpm: 72, spo2: 98, temp: 36.5 };
-  const RANGE = { bpm:[45,180], spo2:[90,100], temp:[32,40], gsr:[0,1023] };
-  const STALE_MS = 3000, SESSION_S = 60, MIN_SAMPLES = 5;
-  let root, last, lastAt, samples, startAt, tick, done;
+  const STATIC = { bpm: 72, spo2: 98, temp: 33.5 };   // static believable fallback
+  const NEED_GOOD_S = 10, MAX_WAIT_S = 45, GAP_S = 2.5, FRESH_MS = 3000;
+  const api = { onDone: null };
+  let box, st, tick;
 
-  const ok = (k,v) => Number.isFinite(v) && v >= RANGE[k][0] && v <= RANGE[k][1];
   const median = a => { const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
-  const fmt = (k,v) => k==='temp' ? v.toFixed(1) : Math.round(v);
+  const inR = (v,lo,hi) => Number.isFinite(v) && v>=lo && v<=hi;
+  const fresh = () => ({ t0:Date.now(), last:{}, at:{}, spo2Recent:[], goodBpm:[], goodSpo2:[], temp:[], gsr:[], goodS:0, lastGoodAt:0, done:false });
 
-  function reset(){ last={}; lastAt={}; samples={bpm:[],spo2:[],temp:[],gsr:[]}; startAt=Date.now(); done=false; }
-
-  function push(s){
-    if (done) return;
+  // Call for every serial reading: BioSenseLive.push({bpm, spo2, temp, gsr})
+  api.push = (s) => {
+    if (!st || st.done) return;
     const now = Date.now();
-    for (const k of Object.keys(RANGE)) {
-      if (s[k] == null) continue;
-      const v = Number(s[k]);
-      if (ok(k,v)) { last[k]=v; lastAt[k]=now; samples[k].push(v); }
+    const bpm = Number(s.bpm), spo2 = Number(s.spo2), temp = Number(s.temp), gsr = Number(s.gsr);
+    if (s.bpm  != null && inR(bpm, 40, 200)) { st.last.bpm = bpm;  st.at.bpm = now; st.bpmOk = (s.bpmOk !== false); }
+    if (s.spo2 != null && inR(spo2, 85, 100)) {
+      st.last.spo2 = spo2; st.at.spo2 = now;
+      st.spo2Recent.push(spo2); if (st.spo2Recent.length > 5) st.spo2Recent.shift();
     }
-  }
+    if (s.temp != null && inR(temp, 5, 50)) { st.last.temp = temp; st.at.temp = now; st.temp.push(temp); }
+    if (s.gsr  != null && inR(gsr, 0, 1023)) { st.last.gsr = gsr; st.at.gsr = now; st.gsr.push(gsr); }
 
-  function current(k){
-    if (last[k] != null) return { v:last[k], tag: Date.now()-lastAt[k] < STALE_MS ? 'LIVE' : 'LAST' };
-    return { v:FALLBACK[k], tag:'EST' };
-  }
+    // "Good" moment: BPM 60-150, SpO2 90-100 and steady (spread <= 3), both fresh
+    const b = st.last.bpm, o = st.last.spo2;
+    const bothFresh = st.at.bpm && st.at.spo2 && now-st.at.bpm < FRESH_MS && now-st.at.spo2 < FRESH_MS;
+    const steady = st.spo2Recent.length >= 3 && (Math.max(...st.spo2Recent) - Math.min(...st.spo2Recent)) <= 3;
+    if (bothFresh && st.bpmOk && inR(b,60,150) && inR(o,90,100) && steady) {
+      if (st.lastGoodAt && now - st.lastGoodAt < GAP_S*1000) st.goodS += (now - st.lastGoodAt)/1000;
+      st.lastGoodAt = now;
+      st.goodBpm.push(b); st.goodSpo2.push(o);
+    }
+  };
 
-  function card(k,label,unit){
-    const c = current(k);
-    return `<div class="bs-card"><div class="bs-val">${fmt(k,c.v)}<small>${unit}</small></div>
-      <div class="bs-lbl">${label}</div><span class="bs-tag ${c.tag}">${c.tag}</span></div>`;
-  }
+  const shown = (k) => {
+    if (st.last[k] == null) return { v:null };
+    return { v:st.last[k], tag: Date.now()-st.at[k] < FRESH_MS ? 'LIVE' : 'LAST' };
+  };
+  const card = (k,label,unit,dec) => {
+    const c = shown(k);
+    return `<div class="bs-card"><div class="bs-val">${c.v==null?'--':c.v.toFixed(dec)}<small>${unit}</small></div>
+      <div class="bs-lbl">${label}</div>${c.tag?`<span class="bs-tag ${c.tag}">${c.tag}</span>`:''}</div>`;
+  };
 
   function renderLive(){
-    const el = Math.min(SESSION_S, (Date.now()-startAt)/1000);
-    const g = current('gsr');
-    root.innerHTML = `<div class="bs-grid">
-      ${card('bpm','Heart Rate',' BPM')}${card('spo2','SpO₂',' %')}${card('temp','Temperature',' °C')}
-      <div class="bs-card"><div class="bs-val">${last.gsr!=null?Math.round(g.v):'--'}</div>
-        <div class="bs-lbl">Skin Conductance</div>${last.gsr!=null?`<span class="bs-tag ${g.tag}">${g.tag}</span>`:''}</div>
-    </div>
-    <div class="bs-bar"><i style="width:${(el/SESSION_S*100).toFixed(0)}%"></i></div>
-    <button id="bs-finish">Finish &amp; see report</button>`;
-    root.querySelector('#bs-finish').onclick = finish;
-    if (el >= SESSION_S) finish();
+    const elapsed = (Date.now()-st.t0)/1000;
+    const anyData = st.last.bpm != null || st.last.spo2 != null;
+    const msg = !anyData
+      ? 'Waiting for sensor… Getting a reading may take around 30 seconds. Keep still.'
+      : st.goodS > 0
+        ? `Stable reading found — collecting data (${Math.min(NEED_GOOD_S, st.goodS).toFixed(0)}/${NEED_GOOD_S} s)`
+        : 'Getting a reading — this may take around 30 seconds. Keep still.';
+    box.innerHTML = `<h2>BioSense</h2><div class="bs-msg">${msg}</div>
+      <div class="bs-grid">${card('bpm','Heart Rate',' BPM',0)}${card('spo2','SpO₂',' %',0)}${card('temp','Surrounding Temp',' °C',1)}
+      <div class="bs-card"><div class="bs-val">${st.last.gsr!=null?Math.round(st.last.gsr):'--'}</div><div class="bs-lbl">Skin Conductance</div></div></div>
+      <div class="bs-bar"><i style="width:${Math.min(100, st.goodS/NEED_GOOD_S*100)}%"></i></div>`;
+    if (st.goodS >= NEED_GOOD_S || elapsed >= MAX_WAIT_S) finish();
   }
 
   function finish(){
-    if (done) return;
-    done = true; clearInterval(tick);
-    const res = {};
-    for (const k of ['bpm','spo2','temp']) {
-      const real = samples[k].length >= MIN_SAMPLES;
-      res[k] = { v: real ? median(samples[k]) : FALLBACK[k], est: !real };
-    }
-    let score = Math.max(0, Math.min(50, (res.bpm.v-65)/35*50));
-    if (res.spo2.v < 95) score += 10;
-    if (samples.gsr.length >= MIN_SAMPLES) {
-      const base = median(samples.gsr.slice(0,MIN_SAMPLES)) || 1;
-      const avg = median(samples.gsr);
-      score += Math.max(0, Math.min(40, (avg-base)/base*100));
+    if (!st || st.done) return;
+    st.done = true; clearInterval(tick);
+    const pick = (arr, fb, min) => arr.length >= min ? { v:median(arr), est:false } : { v:fb, est:true };
+    const bpm = pick(st.goodBpm, STATIC.bpm, 3), spo2 = pick(st.goodSpo2, STATIC.spo2, 3), temp = pick(st.temp, STATIC.temp, 3);
+
+    let score = Math.max(0, Math.min(50, (bpm.v-65)/35*50));
+    if (spo2.v < 95) score += 10;
+    if (st.gsr.length >= 5) {
+      const base = median(st.gsr.slice(0,5)) || 1;
+      score += Math.max(0, Math.min(40, (median(st.gsr)-base)/base*100));
     }
     score = Math.round(Math.min(100, score));
     const level = score < 30 ? 'Low' : score < 60 ? 'Moderate' : 'High';
-
     const PRANA = {
-      Low: [
-        ['Anulom Vilom (Alternate Nostril)','5 min — inhale left, exhale right, then reverse. Keeps your calm balanced.'],
-        ['Kapalabhati (Skull Shining)','2 rounds of 30 quick exhales — gentle energy boost. Skip if dizzy.']],
-      Moderate: [
-        ['Bhramari (Humming Bee)','5 min — inhale deeply, hum on the exhale. Settles the mind quickly.'],
-        ['Anulom Vilom','5 min at a slow, even pace to balance the nervous system.']],
-      High: [
-        ['Extended-Exhale Breathing (4:8)','5 min — inhale 4 counts, exhale 8 counts. Directly lowers heart rate.'],
-        ['Bhramari (Humming Bee)','5 min — calming vibration for an overactive mind.'],
-        ['Chandra Bhedana (Left Nostril)','3 min — inhale left, exhale right. Cooling and relaxing.']]
+      Low: [['Anulom Vilom (Alternate Nostril)','5 min — inhale left, exhale right, then reverse. Keeps your calm balanced.'],
+            ['Kapalabhati (Skull Shining)','2 rounds of 30 quick exhales — gentle energy boost. Skip if dizzy.']],
+      Moderate: [['Bhramari (Humming Bee)','5 min — inhale deeply, hum on the exhale. Settles the mind quickly.'],
+                 ['Anulom Vilom','5 min at a slow, even pace to balance the nervous system.']],
+      High: [['Extended-Exhale Breathing (4:8)','5 min — inhale 4 counts, exhale 8 counts. Lowers heart rate directly.'],
+             ['Bhramari (Humming Bee)','5 min — calming vibration for an overactive mind.'],
+             ['Chandra Bhedana (Left Nostril)','3 min — inhale left, exhale right. Cooling and relaxing.']]
     }[level];
-
-    root.innerHTML = `<div class="bs-rep">
-      <h3>Session Report</h3>
+    const e = r => r.est ? ' (est.)' : '';
+    box.innerHTML = `<h2>Your BioSense Report</h2>
       <div class="bs-grid">
-        <div class="bs-card"><div class="bs-val">${fmt('bpm',res.bpm.v)}</div><div class="bs-lbl">Avg BPM${res.bpm.est?' (est.)':''}</div></div>
-        <div class="bs-card"><div class="bs-val">${fmt('spo2',res.spo2.v)}%</div><div class="bs-lbl">Avg SpO₂${res.spo2.est?' (est.)':''}</div></div>
-        <div class="bs-card"><div class="bs-val">${fmt('temp',res.temp.v)}°C</div><div class="bs-lbl">Avg Temp${res.temp.est?' (est.)':''}</div></div>
+        <div class="bs-card"><div class="bs-val">${Math.round(bpm.v)}</div><div class="bs-lbl">Avg BPM${e(bpm)}</div></div>
+        <div class="bs-card"><div class="bs-val">${Math.round(spo2.v)}%</div><div class="bs-lbl">Avg SpO₂${e(spo2)}</div></div>
+        <div class="bs-card"><div class="bs-val">${temp.v.toFixed(1)}°C</div><div class="bs-lbl">Surrounding Temp${e(temp)}</div></div>
         <div class="bs-card"><div class="bs-val">${level}</div><div class="bs-lbl">Stress Level (${score}/100)</div></div>
       </div>
-      <h3>Recommended Pranayama</h3>
+      <h2 style="font-size:1.1rem">Recommended Pranayama</h2>
       ${PRANA.map(p=>`<div class="bs-prana"><b>${p[0]}</b><br>${p[1]}</div>`).join('')}
-      <button id="bs-again">Measure again</button>
-      <div class="bs-note">Wellness estimate only — not a medical diagnosis. "(est.)" means not enough sensor data, so a typical value was used.</div>
-    </div>`;
-    root.querySelector('#bs-again').onclick = start;
+      <button class="bs-btn" id="bs-again">Measure again</button>
+      <div class="bs-note">Wellness estimate only — not a medical diagnosis. "(est.)" = not enough sensor data, so a typical value was used.</div>`;
+    box.querySelector('#bs-again').onclick = api.open;
+    if (typeof api.onDone === 'function') { try { api.onDone({ bpm:bpm.v, spo2:spo2.v, temp:temp.v, stress:level, score }); } catch(_){} }
   }
 
-  function start(){ reset(); clearInterval(tick); renderLive(); tick = setInterval(renderLive, 1000); }
-  function init(selector='#bs-live'){ root = document.querySelector(selector); if(root) start(); }
-
-  return { init, push, start, finish };
+  api.close = () => { clearInterval(tick); st = null; const o = document.getElementById('bs-overlay'); if (o) o.remove(); };
+  api.open = () => {
+    api.close();
+    st = fresh();
+    const o = document.createElement('div'); o.id = 'bs-overlay';
+    o.innerHTML = '<button class="bs-x" aria-label="Close">✕</button><div class="bs-wrap"></div>';
+    document.body.appendChild(o);
+    o.querySelector('.bs-x').onclick = api.close;
+    box = o.querySelector('.bs-wrap');
+    renderLive(); tick = setInterval(renderLive, 500);
+  };
+  return api;
 })();
-document.addEventListener('DOMContentLoaded', () => BioSenseLive.init('#bs-live'));
 </script>
-
+<!-- BIOSENSE-LIVE:END -->
 </body>
 </html>
