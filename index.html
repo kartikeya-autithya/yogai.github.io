@@ -1328,6 +1328,14 @@
     </div>
   </div>
 
+  <!-- SCREEN: MY MEDICINES -->
+  <div id="medicines-screen" class="screen">
+    <div class="card">
+      <button class="back-link" onclick="goToScreen('home')"><span class="back-link-icon" aria-hidden="true">←</span><span>Back</span></button>
+      <div id="myMedicinesRoot"></div>
+    </div>
+  </div>
+
   <!-- SCREEN: PRACTICE HISTORY -->
   <div id="history-screen" class="screen">
     <div class="card">
@@ -3393,6 +3401,13 @@ window.goToScreen = function(name){
   document.getElementById(name+"-screen").classList.add("active");
   document.body.classList.toggle("is-home", name === "home");
   if (name === "home") renderHome(); else if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
+};
+
+// --- My Medicines screen ---
+window.showMyMedicines = function(){
+  goToScreen("medicines");
+  const root = document.getElementById("myMedicinesRoot");
+  if(root && !root.dataset.mounted && window.YogAIMyMedicines){ window.YogAIMyMedicines.mount(root); root.dataset.mounted = "1"; }
 };
 
 // --- Routines screen ---
@@ -6477,7 +6492,7 @@ function dbNavSpec(){
       ["routine", "Workout routines", () => goToScreen("routines")], ["build", "Personal routine", () => goToScreen("intake")],
       ["bookmark", "Saved routines", () => openSavedRoutines()], ["pose", "Free exercise", () => showFreeExercise()], ["flame", "Calorie burner", () => goToScreen("calorie")], ["meditate", "Meditation", () => showMeditation()], ["pulse", "BioSense", () => { if(window.showBioSense) window.showBioSense(); }]]],
     ["Learn", [["pose", "Pose explorer", () => yaNav("explore")], ["book", "Yog Kriya notes", () => showLearnList()], ["chat", "Yoga Assistant", () => showChat()]]],
-    ["You", [["message", "Messages", () => showMessages(), false, true], ["health", "My Health", () => { if(window.showMyHealth) window.showMyHealth(); }], ["chart", "Progress", () => showProgressScreen()], ["heart", "Favorites", () => showFavoritesScreen()],
+    ["You", [["message", "Messages", () => showMessages(), false, true], ["health", "My Health", () => { if(window.showMyHealth) window.showMyHealth(); }], ["bookmark", "My Medicines", () => showMyMedicines()], ["chart", "Progress", () => showProgressScreen()], ["heart", "Favorites", () => showFavoritesScreen()],
       ["user", "Profile", () => showAccountScreen()], ["gear", "Settings", () => showSettings()]]]
   ];
 }
@@ -6536,6 +6551,7 @@ function dbQuick(c){
    ["blue", "sparkle", "Suggest a Routine", "Choose a goal and time for a plan that respects your safety filters.", () => openSavedRoutines()],
    ["gold", "pulse", "BioSense", "Read your stress from pulse and temperature, check blood oxygen (SpO\u2082), and get a pranayama for it.", () => showBioSense()],
    ["blue", "health", "My Health", "Upload blood-test reports and see every result, with history and trends.", () => { if(window.showMyHealth) window.showMyHealth(); }],
+   ["blue", "bookmark", "My Medicines", "Dispense demo medicine packages through your Arduino (demo mode).", () => showMyMedicines()],
    ["cyan", "chat", "Chat with Yoga Assistant", "Ask questions and get guidance for your practice.", () => showChat()]
   ].forEach(([tone, ico, title, desc, fn]) => {
     const b = dbBtn("db-action db-" + tone, null, fn), i = dbEl("span", "db-action-ico"); i.appendChild(dbIcon(ico));
@@ -7366,5 +7382,6 @@ const BioSenseLive = (() => {
 })();
 </script>
 <!-- BIOSENSE-LIVE:END -->
+<script src="my-medicines.js"></script>
 </body>
 </html>
