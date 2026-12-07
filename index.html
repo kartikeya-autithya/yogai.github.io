@@ -733,6 +733,7 @@
   .med-ctrls button { background:rgba(18,27,23,.7); color:var(--text); border:1px solid var(--border); border-radius:999px; padding:10px 22px; font:inherit; cursor:pointer; backdrop-filter:blur(8px); }
   .med-ctrls button:hover { border-color:var(--accent); }
 </style>
+<!-- YA-PWA-HEAD --><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f1115"><link rel="apple-touch-icon" href="icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 </head>
 <body class="is-home">
 <header class="ya-nav">
@@ -7492,5 +7493,35 @@ body.ya-fs-on{overflow:hidden}
 })();
 </script>
 <!-- YA-FULLSCREEN:END -->
+<!-- YA-PWA:START -->
+<style>#ya-pwa-btn{display:none;position:fixed;left:12px;bottom:12px;z-index:9000;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.55);color:#fff;font:600 12px/1 inherit;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}body:has(#home-screen.active) #ya-pwa-btn{display:block}</style>
+<script>
+(function(){
+  if(!('serviceWorker' in navigator)) return;
+  var dp=null, KEY='ya_offline_ready', btn=document.createElement('button');
+  btn.id='ya-pwa-btn'; btn.type='button';
+  var standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  var ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  function label(t){btn.textContent=t;}
+  function idle(){ label(localStorage.getItem(KEY)?'Offline ready ✓':(standalone?'⬇ Save for offline':'⬇ Install app')); }
+  idle(); document.body.appendChild(btn);
+  window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();dp=e;});
+  navigator.serviceWorker.addEventListener('message',function(e){
+    var m=e.data||{};
+    if(m.type==='progress') label('Saving offline… '+m.done+'/'+m.total);
+    if(m.type==='done'){ if(m.ok){localStorage.setItem(KEY,'1');label('Offline ready ✓');} else label('Some files failed – tap to retry'); }
+  });
+  navigator.serviceWorker.register('./sw.js').catch(function(e){console.warn('SW failed',e);});
+  btn.onclick=async function(){
+    try{
+      if(dp){ dp.prompt(); await dp.userChoice; dp=null; }
+      else if(ios&&!standalone){ label('Share → Add to Home Screen'); setTimeout(idle,4000); }
+      var reg=await navigator.serviceWorker.ready;
+      (reg.active||navigator.serviceWorker.controller).postMessage({type:'CACHE_ALL'});
+    }catch(err){ console.warn(err); idle(); }
+  };
+})();
+</script>
+<!-- YA-PWA:END -->
 </body>
 </html>

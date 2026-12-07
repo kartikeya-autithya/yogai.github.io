@@ -1,75 +1,33 @@
-// YOG AI service worker (Phase 2).
-// - index.html: network-first (always revalidated), cached copy used when offline or slow.
-// - Pinned CDN files (MediaPipe wasm/model, supabase-js on esm.sh, Google Fonts): cache-first.
-// - Everything else (Supabase API, the Gemini Worker, mantledb, images, ...) is NOT touched.
-// Bump VERSION to drop old caches after changing this file.
-const VERSION = "v1";
-const SHELL_CACHE = "yogai-shell-" + VERSION;
-const CDN_CACHE = "yogai-cdn-" + VERSION;
-const CDN_HOSTS = ["cdn.jsdelivr.net", "esm.sh", "fonts.googleapis.com", "fonts.gstatic.com", "storage.googleapis.com"];
-const SHELL_KEY = new URL("./index.html", self.registration.scope).href;
-const NAV_TIMEOUT_MS = 4000;
-
-self.addEventListener("install", event => {
-  event.waitUntil(
-    caches.open(SHELL_CACHE)
-      .then(c => c.add(new Request(SHELL_KEY, { cache: "reload" })))
-      .catch(() => {})            // a failed precache must never block installation
-      .then(() => self.skipWaiting())
-  );
-});
-
-self.addEventListener("activate", event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys
-        .filter(k => k.startsWith("yogai-") && k !== SHELL_CACHE && k !== CDN_CACHE)
-        .map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-function isAppPage(url){
-  const scope = new URL(self.registration.scope);
-  return url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === scope.pathname + "index.html");
-}
-
-async function networkFirstPage(request){
-  const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(SHELL_KEY);
-  const net = fetch(request.url, { cache: "no-cache", credentials: "same-origin" }).then(res => {
-    if(res.ok) cache.put(SHELL_KEY, res.clone()).catch(() => {});
-    return res;
-  });
-  if(!cached) return net;                                   // nothing to fall back to
-  try {
-    const res = await Promise.race([net, new Promise(r => setTimeout(() => r(null), NAV_TIMEOUT_MS))]);
-    if(res && res.ok) return res;
-  } catch(e) { /* offline: use the cached copy */ }
-  net.catch(() => {});                                      // a late failure must not surface as an unhandled rejection
-  return cached;
-}
-
-async function cacheFirstCdn(request){
-  const cache = await caches.open(CDN_CACHE);
-  const hit = await cache.match(request.url, { ignoreVary: true });
-  if(hit) return hit;
-  let res;
-  try {
-    // CORS mode gives a readable (non-opaque) response, so it can be cached without the big
-    // quota cost of opaque responses. These hosts all send CORS headers.
-    res = await fetch(request.url, { mode: "cors", credentials: "omit" });
-  } catch(e) {
-    return fetch(request);                                  // fall back to the page's own request
+const APP='yogai-app-v1', MODEL='yogai-models-v1';
+const CORE=["./", "./arduino-mount.mjs", "./biosense-core.mjs", "./biosense/biosense-core.mjs", "./biosense/biosense-ui.mjs", "./biosense/pulse-stabilizer.mjs", "./continuous-controller.mjs", "./continuous-protocol.mjs", "./icons/icon-192.png", "./icons/icon-512.png", "./index.html", "./manifest.webmanifest", "./myhealth/myhealth-ui.mjs", "./person-centre.mjs", "./pose-smoother.mjs", "./pulse-stabilizer.mjs", "./tracker/arduino-mount.mjs", "./tracker/continuous-controller-slow.mjs", "./tracker/continuous-controller.mjs", "./tracker/continuous-mount.mjs", "./tracker/continuous-protocol.mjs", "./tracker/person-centre.mjs", "./tracker/travel-estimate.mjs", "./travel-estimate.mjs", "./voice/index-hook.js", "./voice/voice-ui.mjs"], MODEL_URLS=["https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task", "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_internal.js", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_internal.wasm", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_nosimd_internal.js", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/vision_wasm_nosimd_internal.wasm"], PREFIXES=["https://cdn.jsdelivr.net/", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/", "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/", "https://fonts.googleapis.com/", "https://fonts.gstatic.com/", "https://storage.googleapis.com/mediapipe-models/", "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/", "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/"];
+const isHeavy=(u)=>{const p=u.split('?')[0]; return p.endsWith('.task')||PREFIXES.some(x=>p.startsWith(x));};
+self.addEventListener('install',e=>{e.waitUntil(caches.open(APP).then(c=>Promise.allSettled(CORE.map(u=>c.add(new Request(u,{cache:'reload'}))))).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('yogai-app-')&&k!==APP).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('fetch',e=>{
+  const r=e.request; if(r.method!=='GET') return;
+  const url=r.url;
+  if(isHeavy(url)){
+    if(r.headers.has('range')) return;
+    e.respondWith(caches.open(MODEL).then(async c=>{const hit=await c.match(r); if(hit) return hit; const res=await fetch(r); if(res&&(res.ok||res.type==='opaque')) c.put(r,res.clone()); return res;}));
+    return;
   }
-  if(res.ok) cache.put(request.url, res.clone()).catch(() => {});
-  return res;
-}
-
-self.addEventListener("fetch", event => {
-  const req = event.request;
-  if(req.method !== "GET") return;
-  const url = new URL(req.url);
-  if(req.mode === "navigate" && isAppPage(url)){ event.respondWith(networkFirstPage(req)); return; }
-  if(CDN_HOSTS.includes(url.hostname)){ event.respondWith(cacheFirstCdn(req)); }
+  if(new URL(url).origin===location.origin){
+    e.respondWith(fetch(r).then(res=>{ if(res.ok){const cp=res.clone(); caches.open(APP).then(c=>c.put(r,cp));} return res;}).catch(async()=>{
+      const hit=await caches.match(r); if(hit) return hit;
+      if(r.mode==='navigate'){const idx=(await caches.match('./index.html'))||(await caches.match('./')); if(idx) return idx;}
+      return Response.error();
+    }));
+  }
 });
+async function broadcast(m){(await self.clients.matchAll()).forEach(c=>c.postMessage(m));}
+async function cacheAll(){
+  const c=await caches.open(MODEL); const urls=MODEL_URLS.map(u=>new URL(u,self.registration.scope).href);
+  let done=0, ok=true; broadcast({type:'progress',done:0,total:urls.length});
+  for(const u of urls){
+    try{ if(!(await c.match(u))){ const res=await fetch(u,{mode:'cors'}); if(!res.ok) throw new Error('bad'); await c.put(u,res); } }catch(_){ ok=false; }
+    done++; broadcast({type:'progress',done:done,total:urls.length});
+  }
+  const a=await caches.open(APP); await Promise.allSettled(CORE.map(u=>a.add(u)));
+  broadcast({type:'done',ok:ok});
+}
+self.addEventListener('message',e=>{ if(e.data&&e.data.type==='CACHE_ALL') e.waitUntil(cacheAll()); });
