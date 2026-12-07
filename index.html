@@ -7383,5 +7383,114 @@ const BioSenseLive = (() => {
 </script>
 <!-- BIOSENSE-LIVE:END -->
 <script src="my-medicines.js"></script>
+<!-- YA-FULLSCREEN:START -->
+<style>
+#ya-fs-toggle{position:absolute;top:8px;right:8px;z-index:5;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.4);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#ya-fs-toggle svg{width:18px;height:18px}
+#ya-fs-toggle .ya-ico-exit{display:none}
+body.ya-fs-on{overflow:hidden}
+#ya-fs-root{position:fixed;inset:0;z-index:99998;background:#000;color:#fff;height:100vh;height:100dvh;overflow:hidden}
+#ya-fs-root .video-wrap{position:absolute!important;inset:0;width:100%!important;max-width:none!important;height:100%!important;margin:0!important}
+#ya-fs-root video,#ya-fs-root canvas.overlay{position:absolute!important;inset:0!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:contain}
+#ya-fs-root #ya-fs-toggle{top:auto;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 12px);opacity:.75}
+#ya-fs-root #ya-fs-toggle .ya-ico-enter{display:none}
+#ya-fs-root #ya-fs-toggle .ya-ico-exit{display:block}
+.ya-fs-btn{position:fixed;z-index:3;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.35);color:#fff;border-radius:999px;padding:6px 12px;font:600 12px/1 inherit;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:.8}
+.ya-fs-btn:hover,.ya-fs-btn:focus-visible{opacity:1}
+.ya-fs-tl{top:calc(env(safe-area-inset-top,0px) + 10px);left:calc(env(safe-area-inset-left,0px) + 10px)}
+.ya-fs-tr{top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 10px);border-color:rgba(255,120,120,.55);color:#ffb4b4}
+#ya-fs-title{position:fixed;z-index:3;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);font-size:12px;opacity:.75;max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 3px #000;pointer-events:none}
+.ya-fs-painbox{position:fixed;z-index:3;top:calc(env(safe-area-inset-top,0px) + 46px);right:calc(env(safe-area-inset-right,0px) + 10px);max-width:min(260px,60vw);font-size:12px;background:rgba(0,0,0,.55);border-radius:10px;color:#fff}
+.ya-fs-painbox>*{padding:8px 10px}
+#ya-fs-right{position:fixed;z-index:3;right:calc(env(safe-area-inset-right,0px) + 10px);top:50%;transform:translateY(-50%);width:150px;max-height:62vh;overflow:auto;background:rgba(0,0,0,.32);border-radius:14px;padding:8px;font-size:12px;color:#fff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:.88}
+#ya-fs-right>*{margin:0 0 6px!important}
+#ya-fs-right>*:last-child{margin-bottom:0!important}
+#ya-fs-right button{padding:2px 8px!important;font-size:11px!important;min-height:0!important}
+#ya-fs-right .timer-display,#ya-fs-right .counter-display,#ya-fs-right .calorie-display{font-size:13px!important}
+#ya-fs-bottom{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
+#ya-fs-bottom #switch-panel{position:relative;display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.35)!important;border:1px solid rgba(255,255,255,.2)!important;border-radius:999px;padding:4px 10px!important;margin:0!important;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;opacity:.85}
+#ya-fs-bottom #switch-panel .switch-asana-heading{margin:0!important;font-size:12px}
+#ya-fs-bottom #switch-panel .switch-asana-toggle{color:#fff;font-size:12px}
+#ya-fs-bottom #switch-panel .nav-row{display:flex;gap:4px;margin:0!important}
+#ya-fs-bottom #switch-panel .nav-row button{padding:4px 10px!important;font-size:12px!important;min-height:0!important;border-radius:999px}
+#ya-fs-bottom #mini-pose-list{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:min(280px,80vw);max-height:40vh;overflow:auto;background:rgba(0,0,0,.75);border-radius:12px}
+</style>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const RIGHT_IDS = ['status-pill','pose-cue','hold-mode-controls','counter-mode-controls','calorie-mode-controls','timed-mode-controls','metric-list'];
+  let root = null, moved = [], active = false, native = false, titleObs = null;
+
+  const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  function park(el, dest) {
+    if (!el || !el.parentNode) return;
+    const ph = document.createComment('ya-fs'); el.parentNode.insertBefore(ph, el); moved.push([el, ph]); dest.appendChild(el);
+  }
+
+  function enter() {
+    if (active) return;
+    const wrap = document.querySelector('#practice-screen .video-wrap'); if (!wrap) return;
+    active = true; moved = []; native = false;
+    root = mk('div'); root.id = 'ya-fs-root';
+    park(wrap, root);
+
+    const back = mk('button', 'ya-fs-btn ya-fs-tl', '‹ Stop cam'); back.type = 'button'; back.setAttribute('aria-label', 'Stop camera and go back');
+    back.onclick = () => { exit(); if (typeof window.stopPractice === 'function') window.stopPractice(); };
+    const pain = mk('button', 'ya-fs-btn ya-fs-tr', 'Painful'); pain.type = 'button'; pain.setAttribute('aria-label', 'This exercise is painful');
+    pain.onclick = () => { if (typeof window.reportPain === 'function') window.reportPain(); };
+    const painBox = mk('div', 'ya-fs-painbox'); park($('pain-message'), painBox); park($('pain-doctor-warning'), painBox);
+    const right = mk('div'); right.id = 'ya-fs-right'; RIGHT_IDS.forEach((id) => park($(id), right));
+    const bottom = mk('div'); bottom.id = 'ya-fs-bottom'; park($('switch-panel'), bottom);
+
+    const title = mk('div'); title.id = 'ya-fs-title';
+    const src = $('practice-title');
+    const syncTitle = () => { title.textContent = (src ? src.textContent : '').replace(/^Practicing:\s*/i, ''); };
+    syncTitle();
+    if (src) { titleObs = new MutationObserver(syncTitle); titleObs.observe(src, { childList: true, characterData: true, subtree: true }); }
+
+    root.append(back, title, pain, painBox, right, bottom);
+    document.body.appendChild(root); document.body.classList.add('ya-fs-on');
+
+    try {
+      const rq = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (rq) { const p = rq.call(root); if (p && p.then) p.then(() => { native = true; }).catch(() => {}); else native = true; }
+    } catch (e) { /* CSS fullscreen still works */ }
+  }
+
+  function exit(fromNative) {
+    if (!active) return;
+    active = false;
+    if (!fromNative && (document.fullscreenElement || document.webkitFullscreenElement)) {
+      try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+    }
+    for (let i = moved.length - 1; i >= 0; i--) {
+      const el = moved[i][0], ph = moved[i][1];
+      if (ph.parentNode) { ph.parentNode.insertBefore(el, ph); ph.remove(); }
+    }
+    moved = [];
+    if (titleObs) { titleObs.disconnect(); titleObs = null; }
+    if (root) { root.remove(); root = null; }
+    document.body.classList.remove('ya-fs-on');
+  }
+
+  function init() {
+    const wrap = document.querySelector('#practice-screen .video-wrap');
+    if (!wrap || $('ya-fs-toggle')) return;
+    const b = mk('button', '', '<svg class="ya-ico-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>' +
+      '<svg class="ya-ico-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>');
+    b.id = 'ya-fs-toggle'; b.type = 'button'; b.title = 'Full screen'; b.setAttribute('aria-label', 'Toggle full screen camera');
+    b.onclick = () => (active ? exit() : enter());
+    wrap.appendChild(b);
+
+    document.addEventListener('fullscreenchange', () => { if (active && native && !document.fullscreenElement) exit(true); });
+    document.addEventListener('webkitfullscreenchange', () => { if (active && native && !document.webkitFullscreenElement) exit(true); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && active) exit(); });
+    const scr = $('practice-screen');
+    if (scr) new MutationObserver(() => { if (active && !scr.classList.contains('active')) exit(); }).observe(scr, { attributes: true, attributeFilter: ['class'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<!-- YA-FULLSCREEN:END -->
 </body>
 </html>
