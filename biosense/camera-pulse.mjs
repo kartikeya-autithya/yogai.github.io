@@ -17,6 +17,7 @@ export function createCameraPulseMonitor({
   let filtered = [];
   let intervals = [];
   let lastPeakAt = 0;
+  let currentFrameTime = 0;
   let lastStatusAt = 0;
   let videoEl = null;
   const sampleCanvas = document.createElement('canvas');
@@ -34,6 +35,7 @@ export function createCameraPulseMonitor({
     intervals = [];
     baseline = null;
     lastPeakAt = 0;
+    currentFrameTime = 0;
     lastSampleAt = 0;
     emit({ bpm: null, status: 'Collecting signal', quality: 'Waiting for signal' });
   }
@@ -68,6 +70,8 @@ export function createCameraPulseMonitor({
   }
 
   function analyse(ts) {
+    currentFrameTime = ts;
+    let acceptedNewBeat = false;
     const tail = filtered.slice(-100);
     const quality = qualityOf(tail);
     if (quality === 'Poor signal') {
@@ -90,6 +94,7 @@ export function createCameraPulseMonitor({
           const interval = peakAt - lastPeakAt;
           if (interval >= 333 && interval <= 1500) {
             intervals.push(interval);
+            acceptedNewBeat = true;
             if (intervals.length > 7) intervals.shift();
           }
         }
