@@ -16,6 +16,7 @@ export function createCameraPulseMonitor({
   let samples = [];
   let filtered = [];
   let intervals = [];
+  let reliableReadings = [];
   let lastPeakAt = 0;
   let currentFrameTime = 0;
   let lastStatusAt = 0;
@@ -26,13 +27,27 @@ export function createCameraPulseMonitor({
   const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
   function emit(patch) {
-    onUpdate({ bpm: null, status: 'Collecting signal', quality: 'Waiting for signal', torch: 'Flash: not started', ...patch });
+    const recent = reliableReadings.filter((r) => currentFrameTime - r.t <= 15000);
+    const span = recent.length > 1 ? recent[recent.length - 1].t - recent[0].t : 0;
+    const values = recent.map((r) => r.bpm);
+    const meanBpm = values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+    onUpdate({
+      bpm: null, meanBpm,
+      minBpm: values.length ? Math.min(...values) : null,
+      maxBpm: values.length ? Math.max(...values) : null,
+      readingCount: values.length,
+      durationSec: Math.floor(span / 1000),
+      reportReady: span >= 10000 && values.length >= 6,
+      status: 'Collecting signal', quality: 'Waiting for signal',
+      torch: 'Flash: not started', ...patch,
+    });
   }
 
   function reset() {
     samples = [];
     filtered = [];
     intervals = [];
+    reliableReadings = [];
     baseline = null;
     lastPeakAt = 0;
     currentFrameTime = 0;
@@ -118,6 +133,8 @@ export function createCameraPulseMonitor({
       emit({ bpm: null, status: 'Poor signal', quality: 'Unstable pulse signal — keep still' });
       return;
     }
+    if (acceptedNewBeat) reliableReadings.push({ t: ts, bpm });
+    while (reliableReadings.length && ts - reliableReadings[0].t > 20000) reliableReadings.shift();
     emit({ bpm, status: 'Pulse detected', quality });
   }
 
