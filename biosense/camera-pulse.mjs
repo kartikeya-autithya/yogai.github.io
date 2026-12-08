@@ -19,6 +19,7 @@ export function createCameraPulseMonitor({
   let reliableReadings = [];
   let lastPeakAt = 0;
   let currentFrameTime = 0;
+  let measurementStartedAt = null;
   let lastStatusAt = 0;
   let videoEl = null;
   const sampleCanvas = document.createElement('canvas');
@@ -26,18 +27,27 @@ export function createCameraPulseMonitor({
   sampleCanvas.height = 120;
   const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
-  function emit(patch) {
-    const recent = reliableReadings.filter((r) => currentFrameTime - r.t <= 15000);
+  function getSummary() {
+    const recent = reliableReadings.filter((r) => currentFrameTime - r.t <= 20000);
     const span = recent.length > 1 ? recent[recent.length - 1].t - recent[0].t : 0;
     const values = recent.map((r) => r.bpm);
-    const meanBpm = values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
-    onUpdate({
-      bpm: null, meanBpm,
+    return {
+      meanBpm: values.length ? Math.round(values.reduce((x, y) => x + y, 0) / values.length) : null,
       minBpm: values.length ? Math.min(...values) : null,
       maxBpm: values.length ? Math.max(...values) : null,
       readingCount: values.length,
-      durationSec: Math.floor(span / 1000),
-      reportReady: span >= 10000 && values.length >= 6,
+      durationSec: Math.floor((currentFrameTime - (measurementStartedAt ?? currentFrameTime)) / 1000),
+      reliableSpanSec: Math.floor(span / 1000),
+      hasReliableData: values.length > 0,
+    };
+  }
+
+  function emit(patch) {
+    const summary = getSummary();
+    const elapsedSec = measurementStartedAt === null ? 0 : Math.floor((currentFrameTime - measurementStartedAt) / 1000);
+    onUpdate({
+      bpm: null, ...summary, elapsedSec,
+      reportReady: elapsedSec >= 20 && summary.hasReliableData,
       status: 'Collecting signal', quality: 'Waiting for signal',
       torch: 'Flash: not started', ...patch,
     });
@@ -51,6 +61,7 @@ export function createCameraPulseMonitor({
     baseline = null;
     lastPeakAt = 0;
     currentFrameTime = 0;
+    measurementStartedAt = null;
     lastSampleAt = 0;
     emit({ bpm: null, status: 'Collecting signal', quality: 'Waiting for signal' });
   }
@@ -140,6 +151,8 @@ export function createCameraPulseMonitor({
 
   function loop(ts) {
     if (!running) return;
+    currentFrameTime = ts;
+    if (measurementStartedAt === null) measurementStartedAt = ts;
     if (ts - lastSampleAt >= 50 && videoEl && videoEl.readyState >= 2) {
       lastSampleAt = ts;
       try {
@@ -206,5 +219,6 @@ export function createCameraPulseMonitor({
     }
   }
 
-  return { start, stop, isRunning: () => running };
+  function generateEstimate() { return getSummary(); }
+  return { start, stop, isRunning: () => running, generateEstimate };
 }
