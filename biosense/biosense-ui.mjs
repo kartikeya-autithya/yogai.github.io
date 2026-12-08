@@ -289,7 +289,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       <div class="hint ya-mount-note">USB cable: plug the Arduino in, tap Connect Arduino and choose it in the pop-up. Bluetooth (HC-05): pair it in your computer's Bluetooth settings first (PIN 1234), then tap Connect Arduino and choose the HC-05 serial port. Bluetooth needs Chrome or Edge on a computer. Close the tracker's Arduino panel first if it uses the same Arduino.</div>
       <div class="nav-row ya-mount-actions">
         <button type="button" class="btn-primary" data-bs="usb-connect"${off}>Connect Arduino</button>
-        <button type="button" class="btn-secondary" data-bs="camera-open"${off}>📷 Use Camera</button>
+        <button type="button" class="btn-secondary" data-bs="camera-open"${ui.usbBusy ? " disabled" : ""}>📷 Use Camera</button>
         <button type="button" class="btn-secondary" data-bs="usb-connect-webusb"${off}>Connect via WebUSB</button>
         <button type="button" class="btn-secondary" data-bs="usb-connect-serial"${off}>Connect via Web Serial</button>
         <button type="button" class="btn-danger" data-bs="usb-disconnect"${conn ? '' : ' disabled'}>Disconnect</button>
