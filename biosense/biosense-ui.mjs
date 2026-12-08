@@ -10,6 +10,7 @@ import {
   createBioSense, createPollSource, createSocketSource, createUsbSource, demoSample, PRANAYAMA, READY_SECONDS, spo2Level,
 } from './biosense-core.mjs';
 import { WebUsbCdcTransport, WebSerialTransport } from '../tracker/arduino-mount.mjs';
+import { createCameraPulseMonitor } from './camera-pulse.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -119,7 +120,13 @@ details.bs-det pre{white-space:pre-wrap;word-break:break-word;font-size:.78rem;m
 .bs-spark{width:100%;height:54px;display:block;margin-top:6px}
 .bs-dim{color:var(--text-dim);font-size:.85rem;padding:12px 0}
 .bs-banner{background:#2a1f12;border:1px solid #5a4020;color:#f0c890;border-radius:10px;padding:8px 12px;font-size:.85rem;margin-bottom:12px}
-`;
+#biosense-screen .bs-camera{margin-top:14px;background:#101713;border:1px solid var(--border);border-radius:14px;padding:14px}
+#biosense-screen .bs-camera-preview{width:100%;aspect-ratio:4/3;max-height:340px;object-fit:cover;background:#080b09;border-radius:10px;display:block}
+#biosense-screen .bs-camera-bpm{font-size:3rem;font-weight:650;line-height:1.2;margin:10px 0}
+#biosense-screen .bs-camera-status{font-size:.9rem;color:var(--accent);min-height:22px}
+#biosense-screen .bs-camera-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+#biosense-screen .bs-camera-actions button{flex:1 1 150px}
+`
 
 // ------------------------------------------------------------------------------------------------ the tab
 const PULSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>';
@@ -133,6 +140,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
   const saved = (() => { try { return JSON.parse(storage?.getItem(cfgKey) || 'null') || {}; } catch { return {}; } })();
   const ui = { source: saved.source || 'usb', url: saved.url || '', running: false, view: '', error: '', srcObj: null, demoTimer: null, tickTimer: null, override: null, baselineRun: false, demoT0: 0, notice: '', connecting: false, statusMsg: '', band: null, usbConn: null, usbBusy: false, usbError: '', usbMsg: '', live: {}, connTimer: null };
   ui.debug = false; ui.dbg = []; ui.dbgTimer = null; ui.dbgInfoAt = 0;
+  let cameraMonitor = null; let cameraMode = false;
   const persist = () => { try { storage?.setItem(cfgKey, JSON.stringify({ source: ui.source, url: ui.url })); } catch { /* ignore */ } };
 
   // ---- DOM: style, screen, home card
@@ -281,6 +289,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       <div class="hint ya-mount-note">USB cable: plug the Arduino in, tap Connect Arduino and choose it in the pop-up. Bluetooth (HC-05): pair it in your computer's Bluetooth settings first (PIN 1234), then tap Connect Arduino and choose the HC-05 serial port. Bluetooth needs Chrome or Edge on a computer. Close the tracker's Arduino panel first if it uses the same Arduino.</div>
       <div class="nav-row ya-mount-actions">
         <button type="button" class="btn-primary" data-bs="usb-connect"${off}>Connect Arduino</button>
+        <button type="button" class="btn-secondary" data-bs="camera-open"${off}>📷 Use Camera</button>
         <button type="button" class="btn-secondary" data-bs="usb-connect-webusb"${off}>Connect via WebUSB</button>
         <button type="button" class="btn-secondary" data-bs="usb-connect-serial"${off}>Connect via Web Serial</button>
         <button type="button" class="btn-danger" data-bs="usb-disconnect"${conn ? '' : ' disabled'}>Disconnect</button>
@@ -331,6 +340,30 @@ export function initBioSense({ document: doc = document, storage = (typeof local
     clearInterval(ui.tickTimer); ui.tickTimer = setInterval(render, 1000);
   }
   function stop() { ui.running = false; ui.baselineRun = false; clearInterval(ui.tickTimer); ui.tickTimer = null; stopSource(); bio.stop(); ui.view = ''; render(); }
+  
+function stopCamera() {
+    if (cameraMonitor) Promise.resolve(cameraMonitor.stop()).catch(() => {});
+    cameraMode = false;
+  }
+  function renderCamera() {
+    cameraMode = true; ui.view = 'camera';
+    view.innerHTML = '<div class="bs-camera"><h3 style="margin:0 0 6px">Camera-based BPM</h3><div class="bs-note">Gently cover the rear camera and flash with your fingertip. Keep still and do not press hard.</div><video id="bs-camera-video" class="bs-camera-preview" autoplay muted playsinline></video><div class="bs-camera-bpm" id="bs-camera-bpm">-- <small style="font-size:1rem;font-weight:400">BPM</small></div><div class="bs-camera-status" id="bs-camera-status" role="status">Ready</div><div class="bs-note" id="bs-camera-quality">Waiting for signal</div><div class="bs-note" id="bs-camera-torch">Flash: not started</div><div class="bs-camera-actions"><button type="button" class="btn-primary" data-bs="camera-start">Start Measurement</button><button type="button" class="btn-secondary" data-bs="camera-stop" disabled>Stop</button><button type="button" class="btn-secondary" data-bs="camera-back">Back to BioSense</button></div><div class="bs-note" style="margin-top:12px">Keep your finger still for around 20–30 seconds. Stop if the flash feels uncomfortable or the phone gets hot. Camera frames are processed locally and are not uploaded.</div><div class="bs-warn">Camera-based BPM is an experimental wellness estimate, not a medical measurement. Results may be inaccurate.</div></div>';
+    cameraMonitor = createCameraPulseMonitor({ onUpdate: (next) => {
+      const bpm = view.querySelector('#bs-camera-bpm');
+      const status = view.querySelector('#bs-camera-status');
+      const quality = view.querySelector('#bs-camera-quality');
+      const torch = view.querySelector('#bs-camera-torch');
+      if (bpm) bpm.innerHTML = (fin(next.bpm) ? String(next.bpm) : '--') + ' <small style="font-size:1rem;font-weight:400">BPM</small>';
+      if (status) status.textContent = next.status;
+      if (quality) quality.textContent = next.quality;
+      if (torch) torch.textContent = next.torch;
+      const start = view.querySelector('[data-bs="camera-start"]');
+      const stopBtn = view.querySelector('[data-bs="camera-stop"]');
+      if (start) start.disabled = cameraMonitor?.isRunning() || false;
+      if (stopBtn) stopBtn.disabled = !(cameraMonitor?.isRunning());
+    }});
+  }
+  
 
   // ---- views
   function renderConnect() {
@@ -467,8 +500,12 @@ export function initBioSense({ document: doc = document, storage = (typeof local
       return;
     }
     switch (t.dataset.bs) {
-      case 'back': if (ui.running) stop(); disconnectUsb(); win.goToScreen('home'); break;
-      case 'usb-connect': connectUsb(); break;
+      case 'back': stopCamera(); if (ui.running) stop(); disconnectUsb(); win.goToScreen('home'); break;
+      case 'usb-connect': stopCamera(); connectUsb(); break;
+      case 'camera-open': if (ui.running) stop(); if (ui.usbConn) disconnectUsb(); renderCamera(); break;
+      case 'camera-start': { const v = view.querySelector('#bs-camera-video'); const b = view.querySelector('[data-bs="camera-start"]'); if (b) b.disabled = true; cameraMonitor?.start(v).then((ok) => { if (!ok && b) b.disabled = false; }); break; }
+      case 'camera-stop': stopCamera(); renderCamera(); break;
+      case 'camera-back': stopCamera(); renderConnect(); break;
       case 'usb-connect-webusb': connectUsb('webusb'); break;
       case 'usb-connect-serial': connectUsb('serial'); break;
       case 'usb-disconnect': disconnectUsb(); break;
@@ -484,5 +521,9 @@ export function initBioSense({ document: doc = document, storage = (typeof local
 
   if (typeof BioSenseLive !== 'undefined') BioSenseLive.onDone = () => { try { stop(); } catch (e) { /* ignore */ } };
   win.showBioSense = function showBioSense() { win.goToScreen('biosense'); ui.view = ''; ui.bsLive = false; render(); };
+  const cameraObserver = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (cameraMode && !screen.classList.contains('active')) stopCamera(); }) : null;
+  cameraObserver?.observe(screen, { attributes: true, attributeFilter: ['class'] });
+  win.addEventListener('pagehide', stopCamera);
+  doc.addEventListener('visibilitychange', () => { if (doc.hidden) stopCamera(); });
   return { bio, ui, render, begin, stop, screen };
 }
