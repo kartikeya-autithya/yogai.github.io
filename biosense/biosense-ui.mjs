@@ -140,7 +140,7 @@ export function initBioSense({ document: doc = document, storage = (typeof local
   const saved = (() => { try { return JSON.parse(storage?.getItem(cfgKey) || 'null') || {}; } catch { return {}; } })();
   const ui = { source: saved.source || 'usb', url: saved.url || '', running: false, view: '', error: '', srcObj: null, demoTimer: null, tickTimer: null, override: null, baselineRun: false, demoT0: 0, notice: '', connecting: false, statusMsg: '', band: null, usbConn: null, usbBusy: false, usbError: '', usbMsg: '', live: {}, connTimer: null };
   ui.debug = false; ui.dbg = []; ui.dbgTimer = null; ui.dbgInfoAt = 0;
-  let cameraMonitor = null; let cameraMode = false;
+  let cameraMonitor = null; let cameraMode = false; let cameraReportShown = false;
   const persist = () => { try { storage?.setItem(cfgKey, JSON.stringify({ source: ui.source, url: ui.url })); } catch { /* ignore */ } };
 
   // ---- DOM: style, screen, home card
@@ -345,10 +345,20 @@ function stopCamera() {
     if (cameraMonitor) Promise.resolve(cameraMonitor.stop()).catch(() => {});
     cameraMode = false;
   }
+  function renderCameraReport(summary) {
+    if (cameraReportShown) return;
+    cameraReportShown = true;
+    const practice = PRANAYAMA.sama;
+    const mean = fin(summary.meanBpm) ? summary.meanBpm : '--';
+    const range = fin(summary.minBpm) && fin(summary.maxBpm) ? summary.minBpm + '–' + summary.maxBpm + ' BPM' : 'Not available';
+    view.innerHTML = '<div class="bs-camera"><div class="bs-camera-status">Measurement complete · signal accepted</div><h3 style="margin:8px 0">Your BioSense report</h3><div class="bs-camera-bpm">' + mean + ' <small style="font-size:1rem;font-weight:400">mean BPM</small></div><div class="bs-vitals"><div class="bs-tile"><div class="k">Mean heart rate</div><div class="v">' + mean + '<small>bpm</small></div></div><div class="bs-tile"><div class="k">Observed range</div><div class="v" style="font-size:1.05rem">' + range + '</div></div><div class="bs-tile"><div class="k">Accepted readings</div><div class="v">' + summary.readingCount + '</div></div><div class="bs-tile"><div class="k">Reliable data span</div><div class="v">' + summary.durationSec + '<small>sec</small></div></div></div><div class="bs-note">This report summarizes only the camera-based pulse estimate. It does not measure stress, blood pressure, oxygen level, or diagnose a condition.</div><div class="bs-rec"><h3>Gentle pranayama suggestion</h3><div class="bs-rec-name">' + esc(practice.name) + '</div><div class="bs-rec-time">3 minutes · optional</div><ul><li>Take a comfortable, gentle inhale through your nose.</li><li>Exhale gently for the same comfortable count.</li><li>Continue without holding your breath or straining.</li></ul><div class="bs-caution">This is a general relaxation suggestion, not a recommendation inferred from your BPM. Stop if you feel dizzy or uncomfortable.</div></div><div class="bs-warn">Camera-based BPM is an experimental wellness estimate, not a medical measurement. Results may be inaccurate.</div><div class="bs-camera-actions"><button type="button" class="btn-primary" data-bs="camera-again">Measure again</button><button type="button" class="btn-secondary" data-bs="camera-back">Back to BioSense</button></div></div>';
+    if (cameraMonitor) Promise.resolve(cameraMonitor.stop()).catch(() => {});
+  }
   function renderCamera() {
-    cameraMode = true; ui.view = 'camera';
+    cameraMode = true; cameraReportShown = false; ui.view = 'camera';
     view.innerHTML = '<div class="bs-camera"><h3 style="margin:0 0 6px">Camera-based BPM</h3><div class="bs-note">Gently cover the rear camera and flash with your fingertip. Keep still and do not press hard.</div><video id="bs-camera-video" class="bs-camera-preview" autoplay muted playsinline></video><div class="bs-camera-bpm" id="bs-camera-bpm">-- <small style="font-size:1rem;font-weight:400">BPM</small></div><div class="bs-camera-status" id="bs-camera-status" role="status">Ready</div><div class="bs-note" id="bs-camera-quality">Waiting for signal</div><div class="bs-note" id="bs-camera-torch">Flash: not started</div><div class="bs-camera-actions"><button type="button" class="btn-primary" data-bs="camera-start">Start Measurement</button><button type="button" class="btn-secondary" data-bs="camera-stop" disabled>Stop</button><button type="button" class="btn-secondary" data-bs="camera-back">Back to BioSense</button></div><div class="bs-note" style="margin-top:12px">Keep your finger still for around 20–30 seconds. Stop if the flash feels uncomfortable or the phone gets hot. Camera frames are processed locally and are not uploaded.</div><div class="bs-warn">Camera-based BPM is an experimental wellness estimate, not a medical measurement. Results may be inaccurate.</div></div>';
     cameraMonitor = createCameraPulseMonitor({ onUpdate: (next) => {
+      if (next.reportReady && !cameraReportShown) { renderCameraReport(next); return; }
       const bpm = view.querySelector('#bs-camera-bpm');
       const status = view.querySelector('#bs-camera-status');
       const quality = view.querySelector('#bs-camera-quality');
@@ -506,6 +516,7 @@ function stopCamera() {
       case 'camera-start': { const v = view.querySelector('#bs-camera-video'); const b = view.querySelector('[data-bs="camera-start"]'); if (b) b.disabled = true; cameraMonitor?.start(v).then((ok) => { if (!ok && b) b.disabled = false; }); break; }
       case 'camera-stop': stopCamera(); renderCamera(); break;
       case 'camera-back': stopCamera(); renderConnect(); break;
+      case 'camera-again': stopCamera(); renderCamera(); break;
       case 'usb-connect-webusb': connectUsb('webusb'); break;
       case 'usb-connect-serial': connectUsb('serial'); break;
       case 'usb-disconnect': disconnectUsb(); break;
