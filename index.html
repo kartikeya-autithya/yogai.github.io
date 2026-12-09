@@ -3566,7 +3566,7 @@ async function saveKriyasToStorage(){
 // `wrangler deploy` prints the real URL - paste it here, keeping the
 // "/api/chat" path on the end. This is a public URL, safe to hard-code
 // (it is NOT a secret - only the API key inside the Worker is secret).
-const WORKER_URL = "https://yoga-assistant-worker.yogai.workers.dev/api/chat";
+const WORKER_URL = (["localhost","127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).get("worker")) || "https://yoga-assistant-worker.yogai.workers.dev/api/chat";
 const KRIYAS_API_URL = WORKER_URL.replace("/api/chat", "/api/kriyas");
 
 const DEFAULT_SYSTEM_PROMPT = "You are a friendly, knowledgeable yoga and fitness assistant embedded in a yoga practice app. Help the user with questions about yoga poses, exercise form, and wellness, and with using this app. Keep answers concise and encouraging.";
@@ -3708,6 +3708,33 @@ function renderChatError(text){
   win.scrollTop = win.scrollHeight;
 }
 
+function renderChatSources(sources){
+  if(!Array.isArray(sources) || !sources.length) return;
+  if(!document.getElementById("ya-kb-style")){
+    const st = document.createElement("style"); st.id = "ya-kb-style";
+    st.textContent = ".chat-sources{margin:2px 0 10px;max-width:88%;font-size:.8rem;color:var(--text-dim,#8fa297)}" +
+      ".chat-sources summary{cursor:pointer;padding:4px 2px;user-select:none}" +
+      ".chat-sources .src-row{padding:3px 0 3px 10px;border-left:2px solid var(--accent,#4fd1b0);margin:4px 0;line-height:1.35}" +
+      ".chat-sources .src-note{opacity:.75;margin-top:4px;font-size:.72rem}";
+    document.head.appendChild(st);
+  }
+  const win = document.getElementById("chat-window");
+  const det = document.createElement("details"); det.className = "chat-sources";
+  const sum = document.createElement("summary"); sum.textContent = "Sources & References (" + sources.length + ")";
+  det.appendChild(sum);
+  sources.forEach(function(s){
+    const row = document.createElement("div"); row.className = "src-row";
+    let t = "[" + s.n + "] " + (s.title || "Untitled");
+    if(s.author) t += " \u2014 " + s.author;
+    if(s.pages) t += " \u00b7 PDF page " + s.pages;
+    row.textContent = t; det.appendChild(row);
+  });
+  const note = document.createElement("div"); note.className = "src-note";
+  note.textContent = "From documents uploaded to YogAI. Page numbers are PDF page numbers.";
+  det.appendChild(note);
+  win.appendChild(det); win.scrollTop = win.scrollHeight;
+}
+
 window.sendChatMessage = async function(){
   const input = document.getElementById("chat-input");
   const text = input.value.trim();
@@ -3730,6 +3757,7 @@ window.sendChatMessage = async function(){
         history: chatHistory,
         systemPrompt: currentSystemPrompt,
         appContext: buildAppContext(),
+        kb: true,
       }),
     });
     thinkingEl.remove();
@@ -3742,6 +3770,7 @@ window.sendChatMessage = async function(){
     chatHistory.push({ role:"user", content:text });
     chatHistory.push({ role:"assistant", content:reply });
     renderChatMessage("assistant", reply);
+    try { renderChatSources(data.sources); } catch(e2){ console.warn("sources", e2); }
   } catch(e){
     thinkingEl.remove();
     renderChatError("Sorry, the Yoga Assistant is temporarily unavailable. Please try again.");

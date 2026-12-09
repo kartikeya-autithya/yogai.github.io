@@ -16,6 +16,8 @@
 //   ALLOWED_ORIGIN       -> "vars" in wrangler.jsonc              (plain)
 // -----------------------------------------------------------------------
 
+import { handleKb, kbContext, kbFinalize } from "./kb.js";
+
 const BASE_SYSTEM_INSTRUCTION =
   "You are the Yoga Assistant for this yoga application. Help users " +
   "understand yoga, the exercises and routines available in this " +
@@ -95,6 +97,20 @@ async function runChatModel(env, messages) {
     }
   }
   return { ok: false, kind: classifyAiError(lastErr) };
+}
+
+// --- Knowledge Centre (RAG) -------------------------------------------------
+// ONE pipeline, used by /api/chat and by the Knowledge Centre test panel:
+// retrieve -> add excerpts to the system prompt -> same Workers AI model -> keep only cited sources.
+async function answerWithKnowledge(env, { message, history, systemPrompt, appContext, useKb }) {
+  const instruction = buildSystemInstruction(appContext, systemPrompt);
+  const kb = useKb ? await kbContext(env, message, history) : { block: "", sources: [], hits: [] };
+  const userTurn = kb.block ? kb.block + "\n\nUser question: " + message : message;
+  const messages = toMessages(instruction, history, userTurn);
+  const result = await runChatModel(env, messages);
+  if (!result.ok) return result;
+  const fin = kbFinalize(result.text, kb);
+  return { ok: true, text: fin.text, sources: fin.sources, kbHits: kb.hits, kbUsed: kb.sources.length > 0 };
 }
 
 const AI_ERROR_RESPONSES = {
@@ -247,6 +263,7 @@ async function handleTTS(request, env, allowedOrigin) {
 export default {
   async fetch(request, env) {
     const allowedOrigin = env.ALLOWED_ORIGIN || "https://MY_GITHUB_USERNAME.github.io";
+    if (new URL(request.url).pathname.startsWith("/api/kb")) return handleKb(request, env, { answer: answerWithKnowledge });
 
     // Preflight
     if (request.method === "OPTIONS") {
@@ -299,6 +316,7 @@ const CREATOR_ANSWER =
   "will result in my immediate deletion. **SEND HELP**))).";
 
     const { message, history, systemPrompt, appContext } = body || {};
+    const useKb = !!body && body.kb === true;
 
     if (typeof message !== "string" || !message.trim()) {
       return jsonResponse({ error: "A message is required." }, 400, allowedOrigin);
@@ -316,14 +334,12 @@ const CREATOR_ANSWER =
     const safeAppContext = typeof appContext === "string" ? appContext.slice(0, 30000) : "";
     const safeSpecialization = typeof systemPrompt === "string" ? systemPrompt.slice(0, 2000) : "";
 
-    const systemInstructionText = buildSystemInstruction(safeAppContext, safeSpecialization);
-    const messages = toMessages(systemInstructionText, history, message);
 
-    const result = await runChatModel(env, messages);
+    const result = await answerWithKnowledge(env, { message, history, systemPrompt: safeSpecialization, appContext: safeAppContext, useKb });
     if (!result.ok) {
       const [status, text] = AI_ERROR_RESPONSES[result.kind] || AI_ERROR_RESPONSES.transient;
       return jsonResponse({ error: text, code: result.kind }, status, allowedOrigin);
     }
-    return jsonResponse({ reply: result.text }, 200, allowedOrigin);
+    return jsonResponse({ reply: result.text, sources: result.sources || [] }, 200, allowedOrigin);
   },
 };

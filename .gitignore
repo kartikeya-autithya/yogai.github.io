@@ -16,3 +16,9 @@ worker/.dev.vars
 
 # npm
 npm-debug.log
+.dev.vars
+*.bak*
+*.before-*
+*.before-*.*
+worker/worker-before-*
+node_modules/

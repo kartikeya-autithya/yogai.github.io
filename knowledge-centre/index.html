@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>YogAI Knowledge Centre</title>
+<style>
+:root{--bg:#0e1411;--card:#151e19;--card2:#1b2620;--line:#26372d;--teal:#4fd1b0;--gold:#d4af37;--text:#e8efe9;--mut:#8fa297;--red:#e5736b;--ok:#4caf7d}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#16301f 0%,var(--bg) 60%);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid var(--line);background:rgba(14,20,17,.7);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:10px}.brand img{height:34px}.word{font-size:20px;font-weight:700;letter-spacing:.5px}.word b{color:var(--teal)}
+.tag{color:var(--gold);font-size:11px;letter-spacing:2px;margin-left:auto}#who{font-size:12px;color:var(--mut)}#who a{color:var(--teal)}
+main{max-width:1050px;margin:0 auto;padding:22px}
+h1{font-size:26px;margin:6px 0 2px}h1 span{color:var(--teal)}h2{font-size:16px;margin:0 0 12px;letter-spacing:.5px}
+.sub{color:var(--mut);margin:0 0 20px}.mut{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:18px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}.stat b{display:block;font-size:26px;color:var(--teal)}.stat span{font-size:12px;color:var(--mut)}
+.drop{border:2px dashed #35503f;border-radius:16px;padding:30px;text-align:center;cursor:pointer;transition:.15s;background:rgba(79,209,176,.03)}
+.drop.over,.drop:hover{border-color:var(--teal);background:rgba(79,209,176,.08)}.drop b{color:var(--teal)}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text);padding:8px 14px}
+button:hover{border-color:var(--teal)}button:disabled{opacity:.45;cursor:not-allowed}
+.primary{background:var(--teal);color:#06231b;border-color:var(--teal);font-weight:700;letter-spacing:.8px}.danger{color:var(--red)}.x{padding:2px 8px;border:0;background:none;color:var(--mut)}
+input,select,textarea{width:100%;font:inherit;color:var(--text);background:#0f1713;border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--teal)}label{font-size:12px;color:var(--mut);display:block;margin:0 0 4px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.q{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px;background:var(--card2)}.q-h{display:flex;gap:10px;align-items:center;margin-bottom:10px}.q-h b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.bar{height:6px;border-radius:9px;background:#243229;overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--teal),var(--gold));transition:width .2s}
+.badge{display:inline-block;font-size:11px;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.b-indexed{color:var(--ok);border-color:var(--ok)}.b-failed{color:var(--red);border-color:var(--red)}.b-extracting,.b-indexing,.b-uploading{color:var(--gold);border-color:var(--gold)}
+.doc{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 0;border-top:1px solid var(--line)}.doc:first-child{border-top:0}
+.doc h3{margin:0 0 2px;font-size:15px}.acts{display:flex;gap:6px;flex-wrap:wrap}.acts button{padding:5px 11px;font-size:13px}
+.ans{white-space:pre-wrap;background:#0f1713;border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+.src{border-left:3px solid var(--gold);padding:6px 10px;margin:8px 0;background:rgba(212,175,55,.05);border-radius:0 8px 8px 0;font-size:13px}.src button{padding:2px 9px;font-size:12px;margin-top:4px}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;max-width:520px;width:92%}dialog::backdrop{background:rgba(0,0,0,.6)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0b120e;border:1px solid var(--teal);padding:10px 18px;border-radius:99px;z-index:20;font-size:14px}#toast.err{border-color:var(--red);color:#ffb4ae}
+.center{max-width:380px;margin:60px auto}
+</style></head><body>
+<header class="top"><div class="brand"><span class="word">Yog<b>AI</b></span></div><div class="tag">GET BETTER AT • GETTING BETTER</div><div id="who"></div></header>
+<main>
+<h1>Knowledge <span>Centre</span></h1><p class="sub">Upload reference PDFs. The YogAI chatbot searches them when it answers.</p>
+
+<section id="login" hidden class="card center"><h2>Administrator sign-in</h2>
+<label>Email</label><input id="em" type="email" autocomplete="username"><label style="margin-top:10px">Password</label><input id="pw" type="password" autocomplete="current-password">
+<button class="primary" id="go" style="width:100%;margin-top:14px">SIGN IN</button><p class="mut" id="lerr"></p>
+<p class="mut">Already signed in to YogAI on this device? Reload this page: the session is shared.</p></section>
+<section id="denied" hidden class="card center"><h2>Access denied</h2><p class="mut">This account is not a YogAI administrator.</p><button id="so2">Sign out</button></section>
+
+<div id="app" hidden>
+<div class="stats" id="stats"></div>
+<div class="card"><h2>ADD DOCUMENTS</h2>
+<div class="drop" id="drop"><b>Drag &amp; drop PDFs here</b><br><span class="mut">or click to choose (multiple allowed, up to 50 MB each)</span></div>
+<input type="file" id="pick" accept="application/pdf,.pdf" multiple hidden>
+<div id="queue"></div>
+<div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="primary" id="start" disabled>+ ADD TO KNOWLEDGE BASE</button><span class="mut" id="qhint"></span></div></div>
+<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">UPLOADED DOCUMENTS</h2><span><button id="cleanup" title="Deletes stored PDFs that no document uses (older than 1 hour)">Clean up unused files</button> <button id="refresh">Refresh</button></span></div><div id="docs"></div></div>
+<div class="card"><h2>TEST YOUR KNOWLEDGE BASE</h2>
+<p class="mut" style="margin-top:-6px">Runs the same retrieval and the same chatbot model as the real chat (without the app's built-in pose data).</p>
+<textarea id="tq" rows="2" placeholder="Ask something your uploaded PDFs should answer…"></textarea>
+<button class="primary" id="ask" style="margin-top:10px">ASK</button><div id="tres"></div></div>
+</div></main>
+<dialog id="dlg"></dialog><input type="file" id="replace-input" accept="application/pdf,.pdf" hidden><div id="toast" hidden></div>
+
+<script src="./vendor/supabase.js"></script>
+<script type="module">
+import * as pdfjsLib from './vendor/pdf.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+const SB_URL='https://xgwmqzpozhstdciuzzoi.supabase.co', SB_KEY='sb_publishable_o4SAducuCBkFeTVW0P5pfA_O_3WYKLj', BUCKET='kb-pdfs', MAX=50*1024*1024, BATCH=20;
+const PROD_API='https://yoga-assistant-worker.yogai.workers.dev/api/kb';
+const API=(['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).get('api'))||PROD_API;
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const $=(s)=>document.querySelector(s);
+const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtSize=(b)=>b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const fmtDate=(d)=>new Date(d).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const DEFAULT_CATS=['Yoga','Asana','Pranayama','Ayurveda','Anatomy & Physiology','Health & Wellness','Research Papers','Other'];
+const LABEL={uploaded:'Uploaded',extracting:'Extracting',indexing:'Indexing',indexed:'Indexed',failed:'Failed',uploading:'Uploading'};
+let docs=[],embeddingsOn=false,queue=[],extraCats=new Set(),prog={},replaceTarget=null,uid=0;
+if(API!==PROD_API) document.title='[TEST API] '+document.title;
+
+function toast(m,err){const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,4500);}
+function view(n){['login','denied','app'].forEach((v)=>$('#'+v).hidden=v!==n);}
+async function api(path,opts={}){
+  const {data:{session}}=await sb.auth.getSession(); if(!session) throw Object.assign(new Error('Not signed in'),{status:401});
+  const r=await fetch(API+path,{...opts,headers:{'content-type':'application/json',authorization:'Bearer '+session.access_token,...(opts.headers||{})}});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status}); return j;
+}
+const newPath=()=>'docs/'+crypto.randomUUID()+'.pdf';
+const isPdf=(f)=>f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+function uploadXhr(path,file,onPct){return new Promise((res,rej)=>{
+  sb.auth.getSession().then(({data:{session}})=>{
+    const x=new XMLHttpRequest(); x.open('POST',`${SB_URL}/storage/v1/object/${BUCKET}/${path}`);
+    x.setRequestHeader('apikey',SB_KEY); x.setRequestHeader('authorization','Bearer '+session.access_token); x.setRequestHeader('content-type','application/pdf'); x.setRequestHeader('x-upsert','false');
+    x.upload.onprogress=(e)=>e.lengthComputable&&onPct(Math.round(e.loaded/e.total*100));
+    x.onload=()=>x.status<300?res():rej(new Error('Upload failed ('+x.status+'): '+String(x.responseText||'').slice(0,160)));
+    x.onerror=()=>rej(new Error('Network error during upload')); x.send(file);
+  }).catch(rej);});}
+
+// ---------- extraction + chunking ----------
+function toUnits(text,p){const out=[];for(let s of text.split(/(?<=[.!?])\s+|\n{2,}/)){s=s.trim();if(!s)continue;while(s.length>900){out.push({p,t:s.slice(0,900)});s=s.slice(900);}if(s)out.push({p,t:s});}return out;}
+function makeChunks(units,target=1100,overlap=200){
+  const out=[];let cur=[],len=0,fresh=0;
+  const flush=()=>{if(!cur.length)return;const text=cur.map((u)=>u.t).join(' ').trim();if(text.length>=20)out.push({page_start:cur[0].p,page_end:cur[cur.length-1].p,text});};
+  for(const u of units){cur.push(u);len+=u.t.length+1;fresh++;
+    if(len>=target){flush();let keep=[],k=0;for(let i=cur.length-1;i>=0&&k<overlap;i--){keep.unshift(cur[i]);k+=cur[i].t.length+1;}cur=keep;len=k;fresh=0;}}
+  if(fresh>0)flush(); return out;
+}
+// One indexing run: begin (server clears old index, issues a token) -> extract -> send chunks -> finalize (atomic activation).
+async function processDoc(id,buf,onProg=()=>{}){
+  const {token:T}=await api(`/docs/${id}/begin`,{method:'POST'});
+  const call=(path,body)=>api(`/docs/${id}/${path}`,{method:'POST',body:JSON.stringify({token:T,...body})});
+  try{
+    let pdf; try{pdf=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;}catch(e){throw new Error('The PDF is corrupted or could not be read.');}
+    const pages=pdf.numPages,units=[];let chars=0;
+    for(let p=1;p<=pages;p++){
+      const tc=await (await pdf.getPage(p)).getTextContent();
+      const txt=tc.items.map((i)=>i.str+(i.hasEOL?'\n':' ')).join('').replace(/\u0000/g,'').replace(/-\n(?=[a-z])/g,'').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+      chars+=txt.length; if(txt) units.push(...toUnits(txt,p)); onProg('extracting',Math.round(p/pages*100));
+    }
+    if(chars<pages*40) throw new Error('No extractable text: this looks like a scanned PDF. OCR is not enabled, so upload a text-based PDF.');
+    const chunks=makeChunks(units); if(!chunks.length) throw new Error('No searchable text was found in this PDF.');
+    await call('status',{status:'indexing',pages});
+    for(let i=0;i<chunks.length;i+=BATCH){await call('chunks',{chunks:chunks.slice(i,i+BATCH)});onProg('indexing',Math.round(Math.min(i+BATCH,chunks.length)/chunks.length*100));}
+    await call('finalize',{expected:chunks.length,pages});
+  }catch(e){
+    if(e.status!==409){ try{await call('status',{status:'failed',error:e.message});}catch{} }   // clears any partial chunks
+    throw e;
+  }
+}
+
+// ---------- queue ----------
+const catOptions=(sel)=>[...new Set([...DEFAULT_CATS,...docs.map((d)=>d.category).filter(Boolean),...extraCats])].map((c)=>`<option ${c===sel?'selected':''}>${esc(c)}</option>`).join('')+'<option value="__new__">+ New category…</option>';
+function paintQueue(){
+  $('#queue').innerHTML=queue.map((it)=>{
+    const editing=it.state==='ready';
+    const fields=editing?`<div class="grid2"><div><label>Document title *</label><input data-f="title" value="${esc(it.title)}"></div><div><label>Author</label><input data-f="author" value="${esc(it.author)}"></div>
+      <div><label>Category</label><select data-f="category">${catOptions(it.category)}</select></div><div><label>Edition / publication (optional)</label><input data-f="edition" value="${esc(it.edition)}"></div></div>
+      <label style="margin-top:10px">Description (optional)</label><textarea data-f="description" rows="2">${esc(it.description)}</textarea>`:`<div class="mut">${esc(it.title)}${it.author?' · '+esc(it.author):''} · ${esc(it.category)}</div>`;
+    const st=it.state==='ready'?'<span class="badge">Ready</span>':it.state==='done'?'<span class="badge b-indexed">✓ Indexed</span>':it.state==='failed'?'<span class="badge b-failed">Failed</span>':`<span class="badge b-${it.state}">${LABEL[it.state]} ${it.pct??0}%</span>`;
+    const bar=['uploading','extracting','indexing'].includes(it.state)?`<div class="bar"><i style="width:${it.pct||0}%"></i></div>`:'';
+    const err=it.state==='failed'?`<div style="color:var(--red);font-size:13px;margin-top:8px">${esc(it.msg)}</div><button data-q="retry" style="margin-top:8px">Retry</button>`:'';
+    return `<div class="q" data-u="${it.u}"><div class="q-h"><b>${esc(it.file.name)}</b><span class="mut">${fmtSize(it.file.size)}</span>${st}${editing||it.state==='done'||it.state==='failed'?'<button class="x" data-q="rm">✕</button>':''}</div>${fields}${bar}${err}</div>`;
+  }).join('');
+  const ready=queue.filter((i)=>i.state==='ready').length; $('#start').disabled=!ready; $('#qhint').textContent=ready?ready+' file(s) ready':'';
+}
+function addFiles(files){
+  for(const f of files){
+    if(!isPdf(f)){toast(f.name+': only PDF files are accepted',true);continue;}
+    if(f.size>MAX){toast(f.name+': larger than 50 MB',true);continue;}
+    queue.push({u:++uid,file:f,state:'ready',title:f.name.replace(/\.pdf$/i,'').replace(/_+/g,' '),author:'',category:'Yoga',edition:'',description:'',pct:0});
+  } paintQueue();
+}
+async function runItem(it){
+  try{
+    if(!it.path){it.state='uploading';it.pct=0;paintQueue();const path=newPath();await uploadXhr(path,it.file,(p)=>{if(p-it.pct>=2||p===100){it.pct=p;paintQueue();}});it.path=path;}
+    if(!it.docId){const {doc}=await api('/docs',{method:'POST',body:JSON.stringify({title:it.title,author:it.author,category:it.category,description:it.description,edition:it.edition,file_path:it.path,file_name:it.file.name})});it.docId=doc.id;}
+    await processDoc(it.docId,await it.file.arrayBuffer(),(s,p)=>{if(s!==it.state||p-it.pct>=2||p===100){it.state=s;it.pct=p;paintQueue();}});
+    it.state='done';
+  }catch(e){it.state='failed';it.msg=e.message;if(!it.docId)it.path=null;}
+  paintQueue(); try{await loadDocs();}catch{}
+}
+$('#start').onclick=async()=>{
+  const items=queue.filter((i)=>i.state==='ready'); if(items.some((i)=>!i.title.trim())) return toast('Every document needs a title',true);
+  $('#start').disabled=true; for(const it of items) await runItem(it);
+};
+$('#queue').addEventListener('input',(e)=>{const f=e.target.dataset.f;if(!f)return;const it=queue.find((i)=>i.u==e.target.closest('.q').dataset.u);if(!it)return;
+  if(f==='category'&&e.target.value==='__new__'){const n=(prompt('New category name')||'').trim().slice(0,60);if(n){extraCats.add(n);it.category=n;}paintQueue();return;}it[f]=e.target.value;});
+$('#queue').addEventListener('click',(e)=>{const b=e.target.closest('[data-q]');if(!b)return;const it=queue.find((i)=>i.u==b.closest('.q').dataset.u);if(!it)return;
+  if(b.dataset.q==='rm'){queue=queue.filter((i)=>i!==it);paintQueue();}if(b.dataset.q==='retry')runItem(it);});
+const drop=$('#drop');drop.onclick=()=>$('#pick').click();$('#pick').onchange=(e)=>{addFiles([...e.target.files]);e.target.value='';};
+['dragenter','dragover'].forEach((ev)=>drop.addEventListener(ev,(e)=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach((ev)=>drop.addEventListener(ev,(e)=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',(e)=>addFiles([...e.dataTransfer.files]));
+
+// ---------- documents ----------
+async function loadDocs(){const r=await api('/docs');if(!Array.isArray(r.docs))throw new Error(r.error||'Unexpected response from the server');docs=r.docs;embeddingsOn=!!r.embeddings;renderStats();renderDocs();}
+function renderStats(){
+  const n=(f)=>docs.filter(f).length;
+  const cards=[['Total documents',docs.length],['Indexed',n((d)=>d.status==='indexed')],['Processing',n((d)=>['uploaded','extracting','indexing'].includes(d.status))],['Failed',n((d)=>d.status==='failed')],['Indexed pages',docs.filter((d)=>d.status==='indexed').reduce((a,d)=>a+(d.pages||0),0)]];
+  $('#stats').innerHTML=cards.map(([l,v])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+function renderDocs(){
+  if(!docs.length){$('#docs').innerHTML='<p class="mut">No documents yet. Add your first PDF above.</p>';return;}
+  $('#docs').innerHTML=docs.map((d)=>{const p=prog[d.id];const status=p?p.stage:d.status;
+    return `<div class="doc" data-id="${d.id}"><div><h3>${esc(d.title)}</h3><div class="mut">${esc(d.author||'Unknown author')} · ${esc(d.category||'Other')}</div>
+    <div class="mut">${fmtDate(d.created_at)} · ${d.file_size?fmtSize(d.file_size):'—'} · ${d.pages?d.pages+' pages':'pages n/a'}${d.chunk_count?' · '+d.chunk_count+' chunks':''}</div>
+    <div style="margin-top:6px"><span class="badge b-${status}">${LABEL[status]||status}${p?' '+(p.pct||0)+'%':''}</span> ${d.status==='failed'&&!p?`<span class="mut" style="color:var(--red)">${esc(d.error||'')}</span>`:''}</div>${p?`<div class="bar" style="max-width:260px"><i style="width:${p.pct||0}%"></i></div>`:''}</div>
+    <div class="acts"><button data-act="details">Details</button><button data-act="retry" ${p?'disabled':''}>Retry</button><button data-act="replace" ${p?'disabled':''}>Replace</button><button data-act="delete" class="danger" ${p?'disabled':''}>Delete</button></div></div>`;}).join('');
+}
+async function signedUrl(d,page){const {data,error}=await sb.storage.from(BUCKET).createSignedUrl(d.file_path,60);if(error)throw error;return data.signedUrl+(page?'#page='+page:'');}
+async function reprocess(d){
+  try{prog[d.id]={stage:'extracting',pct:0};renderDocs();
+    const {data,error}=await sb.storage.from(BUCKET).download(d.file_path);if(error)throw error;
+    await processDoc(d.id,await data.arrayBuffer(),(s,p)=>{prog[d.id]={stage:s,pct:p};renderDocs();});toast('Re-indexed: '+d.title);
+  }catch(e){toast(e.message,true);}finally{delete prog[d.id];loadDocs();}
+}
+$('#docs').addEventListener('click',async(e)=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const d=docs.find((x)=>x.id===b.closest('.doc').dataset.id);if(!d)return;
+  if(b.dataset.act==='details'){
+    $('#dlg').innerHTML=`<h2>${esc(d.title)}</h2><p class="mut">${esc(d.author||'Unknown author')} · ${esc(d.category)}${d.edition?' · '+esc(d.edition):''}</p>${d.description?`<p>${esc(d.description)}</p>`:''}
+      <p class="mut">File: ${esc(d.file_name||'')}<br>Size: ${d.file_size?fmtSize(d.file_size):'—'} · Pages: ${d.pages||'n/a'} · Chunks: ${d.chunk_count||0}<br>Uploaded: ${fmtDate(d.created_at)} · Status: ${LABEL[d.status]}<br>Search mode for this document: ${d.embedded?'keyword + semantic':'keyword only'}</p>${d.error?`<p style="color:var(--red)">${esc(d.error)}</p>`:''}
+      <div class="acts"><button id="openpdf">Open PDF</button><button id="editdoc">Edit details</button><button id="closedlg">Close</button></div>`;
+    $('#dlg').showModal();$('#closedlg').onclick=()=>$('#dlg').close();$('#openpdf').onclick=async()=>{try{window.open(await signedUrl(d),'_blank');}catch(err){toast(err.message,true);}};
+    $('#editdoc').onclick=()=>{
+      $('#dlg').innerHTML=`<h2>Edit details</h2><label>Title *</label><input id="e-title" value="${esc(d.title)}"><label style="margin-top:8px">Author</label><input id="e-author" value="${esc(d.author||'')}"><label style="margin-top:8px">Category</label><select id="e-cat">${catOptions(d.category)}</select><label style="margin-top:8px">Edition / publication</label><input id="e-ed" value="${esc(d.edition||'')}"><label style="margin-top:8px">Description</label><textarea id="e-desc" rows="3">${esc(d.description||'')}</textarea><div class="acts" style="margin-top:12px"><button class="primary" id="e-save">Save</button><button id="e-cancel">Cancel</button></div>`;
+      $('#e-cancel').onclick=()=>$('#dlg').close();
+      $('#e-cat').onchange=(ev)=>{if(ev.target.value==='__new__'){const n=(prompt('New category name')||'').trim().slice(0,60);if(n)extraCats.add(n);ev.target.innerHTML=catOptions(n||d.category);}};
+      $('#e-save').onclick=async()=>{try{await api(`/docs/${d.id}/meta`,{method:'POST',body:JSON.stringify({title:$('#e-title').value,author:$('#e-author').value,category:$('#e-cat').value,edition:$('#e-ed').value,description:$('#e-desc').value})});$('#dlg').close();toast('Saved');loadDocs();}catch(err){toast(err.message,true);}};
+    };
+  }
+  if(b.dataset.act==='retry')reprocess(d);
+  if(b.dataset.act==='replace'){replaceTarget=d.id;$('#replace-input').click();}
+  if(b.dataset.act==='delete'&&confirm(`Delete "${d.title}"?\n\nIt is removed from the knowledge base immediately and its stored PDF is deleted. This cannot be undone.`)){
+    try{const r=await api('/docs/'+d.id,{method:'DELETE'});toast(r.file_deleted?'Deleted':'Removed from search, but the stored PDF could not be deleted. Delete it in Supabase Storage.',!r.file_deleted);}catch(err){toast(err.message,true);}loadDocs();}
+});
+$('#replace-input').addEventListener('change',async(e)=>{
+  const f=e.target.files[0];e.target.value='';const id=replaceTarget;if(!f||!id)return;
+  if(!isPdf(f))return toast('Please choose a PDF',true);if(f.size>MAX)return toast('File is larger than 50 MB',true);
+  try{prog[id]={stage:'uploading',pct:0};renderDocs();const path=newPath();
+    await uploadXhr(path,f,(p)=>{prog[id].pct=p;renderDocs();});
+    await api(`/docs/${id}/replace`,{method:'POST',body:JSON.stringify({file_path:path,file_name:f.name})});
+    await processDoc(id,await f.arrayBuffer(),(s,p)=>{prog[id]={stage:s,pct:p};renderDocs();});toast('Document replaced and re-indexed');
+  }catch(err){toast(err.message,true);}finally{delete prog[id];loadDocs();}
+});
+$('#refresh').onclick=()=>loadDocs().catch((e)=>toast(e.message,true));
+$('#cleanup').onclick=async()=>{try{const r=await api('/cleanup',{method:'POST'});toast(r.deleted?('Removed '+r.deleted+' unused file(s)'+(r.failed?', '+r.failed+' failed':'')):(r.failed?r.failed+' file(s) could not be removed':'No unused files found'),!!r.failed);}catch(e){toast(e.message,true);}};
+
+// ---------- test (same pipeline as the chatbot) ----------
+const srcHtml=(s)=>`<div class="src"><b>[${s.n}] ${esc(s.title)}</b>${s.author?' · '+esc(s.author):''}<br>${s.pages?'PDF page '+esc(s.pages)+' · ':''}${esc(s.category)}${s.snippet?`<div class="mut">${esc(s.snippet)}…</div>`:''}${s.similarity!=null?`<div class="mut">semantic similarity ${s.similarity}${s.keyword_match?' · keyword match':''}</div>`:s.keyword_match?'<div class="mut">keyword match</div>':''}${s.doc_id?`<button data-doc="${s.doc_id}" data-pg="${s.page_start||''}">Open PDF page</button>`:''}</div>`;
+$('#ask').onclick=async()=>{
+  const q=$('#tq').value.trim();if(q.length<3)return;$('#ask').disabled=true;$('#tres').innerHTML='<p class="mut">Searching and asking the chatbot model…</p>';
+  try{const r=await api('/test',{method:'POST',body:JSON.stringify({question:q})});
+    const badge=(r.cited||[]).length?'<span class="badge b-indexed">The answer cites retrieved passages</span>':(r.retrieved||[]).length?'<span class="badge b-failed">Passages were retrieved but the answer cites none: treat it as general knowledge</span>':'<span class="badge b-failed">Nothing in the knowledge base matched this question</span>';
+    $('#tres').innerHTML=`<div style="margin-top:12px">${badge} <span class="badge">${r.embeddings?'keyword + semantic search':'keyword search only'}</span></div>
+      ${r.retrieval_error?`<p style="color:var(--red)">Retrieval error: ${esc(r.retrieval_error)}</p>`:''}
+      <div class="ans">${esc(r.answer)}</div>
+      ${(r.cited||[]).length?'<h2 style="margin-top:16px">SOURCES CITED (shown to chat users: title, author, pages)</h2>'+r.cited.map((c)=>srcHtml((r.retrieved||[]).find((x)=>x.n===c.n)||c)).join(''):''}
+      ${(r.retrieved||[]).length?'<h2 style="margin-top:16px">ALL RETRIEVED PASSAGES (what the chatbot saw, admin only)</h2>'+r.retrieved.map(srcHtml).join(''):''}`;
+  }catch(e){$('#tres').innerHTML=`<p style="color:var(--red)">${esc(e.message)}</p>`;}finally{$('#ask').disabled=false;}
+};
+$('#tres').addEventListener('click',async(e)=>{const b=e.target.closest('[data-doc]');if(!b)return;const d=docs.find((x)=>x.id===b.dataset.doc);if(!d)return;try{window.open(await signedUrl(d,b.dataset.pg),'_blank');}catch(err){toast(err.message,true);}});
+
+// ---------- auth ----------
+async function signOut(){await sb.auth.signOut();location.reload();}
+$('#so2').onclick=signOut;
+$('#who').addEventListener('click',(e)=>{if(e.target.id==='signout'){e.preventDefault();signOut();}});
+$('#go').onclick=async()=>{$('#lerr').textContent='';const {error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});if(error)$('#lerr').textContent=error.message;else boot();};
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();if(!session)return view('login');
+  $('#who').innerHTML=esc(session.user.email)+' · <a href="#" id="signout">Sign out</a>';
+  try{await loadDocs();view('app');paintQueue();}catch(e){if(e.status===401||e.status===403)view('denied');else{view('app');toast(e.message,true);}}
+}
+boot();
+</script></body></html>
